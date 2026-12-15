@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My medication dashboard</title>
+  <title>My Medication Dashboard</title>
   <script defer src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <style>
     * { box-sizing:border-box }
@@ -74,12 +74,12 @@
 <body>
   <main>
     <header>
-      <h1>My medication dashboard</h1>
+      <h1>My Medication Dashboard</h1>
       <a href="./" id="sign-out" hidden>Sign out</a>
     </header>
     <p id="status" role="status">Loading your record…</p>
     <section id="signed-out" hidden>
-      <h2>Sign in to see your record</h2>
+      <h2>Sign In to See Your Record</h2>
       <nav aria-label="Patient access">
         <a href="./launch.html">Sign in</a>
         <a href="./health.html">Health check</a>
@@ -87,7 +87,7 @@
     </section>
     <div id="record" hidden>
       <section id="identity">
-        <h2>Patient details</h2>
+        <h2>Patient Details</h2>
         <dl>
           <div><dt>Name</dt><dd id="name"></dd></div>
           <div><dt>Gender</dt><dd id="gender"></dd></div>
@@ -96,30 +96,30 @@
         </dl>
       </section>
       <dl id="stats" aria-label="All prescription records">
-        <div><dt>Active prescriptions</dt><dd id="active-count">—</dd></div>
-        <div><dt>Past prescriptions</dt><dd id="past-count">—</dd></div>
+        <div><dt>Active Prescriptions</dt><dd id="active-count">—</dd></div>
+        <div><dt>Past Prescriptions</dt><dd id="past-count">—</dd></div>
         <div><dt>Prescribers</dt><dd id="doctor-count">—</dd></div>
-        <div><dt>Known drug classes</dt><dd id="classes-count">—</dd></div>
+        <div><dt>Known Drug Classes</dt><dd id="classes-count">—</dd></div>
       </dl>
       <section id="history" aria-labelledby="med-title">
-        <h2 id="med-title">Medication history</h2>
+        <h2 id="med-title">Medication History</h2>
         <p>These records show what was prescribed. They don’t confirm what you took. Select a medication to see details.</p>
         <div id="filters" hidden>
-          <label>Search medications
-            <input type="search" id="search" placeholder="Medication name" autocomplete="off">
+          <label>Search Medications
+            <input type="search" id="search" placeholder="Medication Name" autocomplete="off">
           </label>
-          <label>Prescription status
-            <select id="filter"><option value="">All statuses</option></select>
+          <label>Prescription Status
+            <select id="filter"><option value="">All Statuses</option></select>
           </label>
-          <label>Sort by<select id="sort">
-            <option value="">Newest first</option><option value="old">Oldest first</option>
-            <option value="name">Name A–Z</option><option value="class">Drug class</option>
+          <label>Sort By<select id="sort">
+            <option value="">Newest First</option><option value="old">Oldest First</option>
+            <option value="name">Name A–Z</option><option value="class">Drug Class</option>
           </select></label>
-          <label>Drug class<select id="classes"></select></label>
+          <label>Drug Class<select id="classes"></select></label>
           <label>Prescriber<select id="doctor"></select></label>
-          <label>Requested pharmacy<select id="pharmacy"></select></label>
-          <label>Fill location<select id="locations"></select></label>
-          <button id="clear" type="button">Clear filters</button>
+          <label>Requested Pharmacy<select id="pharmacy"></select></label>
+          <label>Fill Location<select id="locations"></select></label>
+          <button id="clear" type="button">Clear Filters</button>
         </div>
         <p id="fill-info" class="muted" role="status"></p>
         <div id="class-tools" hidden>
@@ -131,7 +131,7 @@
         <div id="med-list"></div>
       </section>
       <section>
-        <h2>Recent results</h2>
+        <h2>Recent Results</h2>
         <p id="message" role="status">Loading results…</p>
         <dl id="results" hidden>
           <div><dt>Height</dt><dd id="height"></dd></div>
@@ -141,7 +141,7 @@
         </dl>
       </section>
       <section aria-labelledby="share-title">
-        <h2 id="share-title">Share my health record</h2>
+        <h2 id="share-title">Share My Health Record</h2>
         <p><strong>Sandbox use only.</strong> Creating a SMART Health Link uploads an encrypted
           summary to the public vaxx.link demo service. It includes your name, gender, birth date,
           all listed prescriptions (even those hidden by filters) and recent results. Fill locations and class estimates are excluded.</p>
@@ -454,16 +454,45 @@
       renderPrescriptions();
     }
 
-    // Read display labels or contained names. Preserve a reference ID when no name is supplied.
-    function referenceLabel(ref, resource) {
-      if (ref?.display?.trim()) return ref.display.trim();
-      for (const entry of resource.contained || []) {
-        if ("#" + entry.id !== ref?.reference) continue;
-        if (typeof entry.name === "string") return entry.name;
-        if (Array.isArray(entry.name) && patientName(entry) !== missing) return patientName(entry);
+    // Use an existing display name or read the referenced pharmacy or fill site on this FHIR server.
+    // Repeat references share a request. Missing and inaccessible records have different labels.
+    async function placeLabel(client, ref, owner, type, cache) {
+      if (!ref) return missing;
+      const path = ref.reference?.split("/_history/")[0] || "";
+      const id = path.split("/").pop();
+      const display = readableName(ref.display, id);
+      if (display && display !== path && display !== type + " " + id) return display;
+      if (!path) return ref.identifier ? "Name unavailable" : missing;
+      try {
+        let place;
+        if (path.startsWith("#")) {
+          for (const entry of owner.contained || []) {
+            if ("#" + entry.id === path && entry.resourceType === type) place = entry;
+          }
+        } else {
+          const base = client.state?.serverUrl?.replace(/\/$/, "");
+          const local = base && path.startsWith(base + "/") ? path.slice(base.length + 1) : path;
+          if (local !== type + "/" + id || !/^[a-zA-Z0-9.-]{1,64}$/.test(id) ||
+              id === "." || id === "..") return "Name unavailable";
+          if (!cache.has(local)) cache.set(local, client.request({ url: local, signal: AbortSignal.timeout(6000) }));
+          place = await cache.get(local);
+          if (place?.resourceType !== type || place.id !== id) return "Name unavailable";
+        }
+        const name = place?.name?.trim() || place?.alias?.[0]?.trim();
+        if (type === "Location" && place?.address) {
+          const a = place.address;
+          const address = a.text?.trim() || [...(a.line || []), a.city, a.state, a.postalCode].filter(Boolean).join(", ");
+          if (address && address !== name) return name ? name + " · " + address : address;
+        }
+        return name || "Name unavailable";
+      } catch {
+        return "Name unavailable";
       }
-      const parts = ref?.reference?.split("/_history/")[0].split("/");
-      return parts?.length >= 2 ? parts.slice(-2).join(" ") : missing;
+    }
+
+    // Read the intended dispensing organization for the pharmacy card and filter, independently of actual fills.
+    async function setPharmacy(row, client, cache) {
+      row.pharmacy = await placeLabel(client, row.order.dispenseRequest?.performer, row.order, "Organization", cache);
     }
 
     // Request completed fills for this patient. Link by authorizingPrescription, never by similar drug names.
@@ -474,6 +503,8 @@
         const byId = new Map();
         for (const row of prescriptions) if (row.order.id) byId.set(row.order.id, row);
         for (const row of prescriptions) row.locations = [];
+        const cache = new Map();
+        const pending = [];
         let linked = 0;
         for (const fill of fills) {
           if (fill.resourceType !== "MedicationDispense" || fill.status !== "completed") continue;
@@ -484,11 +515,14 @@
             if (path?.at(-2) !== "MedicationRequest") continue;
             const record = byId.get(path.at(-1));
             if (!record) continue;
-            const location = referenceLabel(fill.location, fill);
+            pending.push([record, placeLabel(client, fill.location, fill, "Location", cache)]);
+          }
+        }
+        for (const [record, lookup] of pending) {
+            const location = await lookup;
             if (location === missing) continue;
             if (!record.locations.includes(location)) record.locations.push(location);
             linked++;
-          }
         }
         field("fill-info").textContent = linked ? "Fill locations come from linked, completed dispensing records." :
           "No linked fill locations were recorded. A requested pharmacy doesn’t confirm a fill.";
@@ -504,7 +538,7 @@
 
     // Build filter menus and counts from the full prescription history. Filters do not change these totals.
     function refreshOptions() {
-      const menus = { classes:"All classes", doctor:"All prescribers", pharmacy:"All pharmacies", locations:"All locations" };
+      const menus = { classes:"All Classes", doctor:"All Prescribers", pharmacy:"All Pharmacies", locations:"All Locations" };
       for (const [key, title] of Object.entries(menus)) {
         const choices = new Set();
         for (const row of prescriptions) for (const label of [row[key]].flat()) choices.add(label);
@@ -516,6 +550,7 @@
         select.value = choices.has(previous) ? previous : "";
         if (key === "doctor" || key === "classes") {
           choices.delete(missing);
+          choices.delete("Name unavailable");
           choices.delete("Unclassified");
           field(key + "-count").textContent = choices.size;
         }
@@ -567,6 +602,48 @@
       renderPrescriptions();
     }
 
+    // Ignore identifiers supplied as display text so the card and filter only show readable names.
+    function readableName(value, id) {
+      const text = value?.trim();
+      if (!text || text === id || text === missing || !/\p{L}/u.test(text) ||
+          /[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i.test(text) ||
+          /^Practitioner(?:Role)?(?:[ /:]|$)/i.test(text)) return "";
+      return text;
+    }
+
+    // Read only a referenced practitioner or role from the authorized FHIR server.
+    // Reuse the same request for repeat prescriptions and keep the dashboard usable if access is denied.
+    async function prescriberName(client, ref, owner, cache, depth = 0) {
+      const path = ref?.reference?.split("/_history/")[0] || "";
+      const id = path.split("/").pop();
+      const label = readableName(ref?.display, id);
+      if (label) return label;
+      if (!path || depth > 1) return "";
+      let resource;
+      if (path.startsWith("#")) {
+        for (const item of owner.contained || []) if ("#" + item.id === path) resource = item;
+      } else {
+        const base = client.state?.serverUrl?.replace(/\/$/, "");
+        const local = base && path.startsWith(base + "/") ? path.slice(base.length + 1) : path;
+        if (!/^(Practitioner|PractitionerRole)\/[a-zA-Z0-9.-]{1,64}$/.test(local) || id === "." || id === "..") return "";
+        if (!cache.has(local)) cache.set(local, client.request({ url: local, signal: AbortSignal.timeout(6000) }));
+        resource = await cache.get(local);
+        if (!resource || resource.resourceType + "/" + resource.id !== local) return "";
+      }
+      if (resource?.resourceType === "PractitionerRole") {
+        return prescriberName(client, resource.practitioner, path.startsWith("#") ? owner : resource, cache, depth + 1);
+      }
+      return resource?.resourceType === "Practitioner" ? readableName(patientName(resource), id) : "";
+    }
+
+    // Use the prescription's requester name when available. A missing name never hides the prescription.
+    async function setDoctor(row, client, cache) {
+      try {
+        const name = await prescriberName(client, row.order.requester, row.order, cache);
+        if (name) row.doctor = name;
+      } catch { /* Keep the plain-language fallback if the server blocks practitioner reads. */ }
+    }
+
     // Request all MedicationRequest pages for this patient only. Keep repeat prescriptions as separate records.
     async function loadPrescriptions(client) {
       try {
@@ -583,10 +660,14 @@
           const time = Date.parse(order.authoredOn);
           const name = drugName(order);
           prescriptions.push({ order, name, classes: localClasses(name), rx: rxCode(order),
-            source: "Local name estimate", doctor: referenceLabel(order.requester, order),
-            pharmacy: referenceLabel(order.dispenseRequest?.performer, order), locations: [], date: Number.isFinite(time) ? time : -Infinity });
+            source: "Local name estimate", doctor: order.requester ? "Name unavailable" : missing,
+            pharmacy: missing, locations: [], date: Number.isFinite(time) ? time : -Infinity });
           available.add(order.status);
         }
+        const cache = new Map();
+        const lookups = [];
+        for (const row of prescriptions) lookups.push(setDoctor(row, client, cache), setPharmacy(row, client, cache));
+        await Promise.all(lookups);
         historyLoaded = true;
         refreshOptions();
         if (!prescriptions.length) {
@@ -659,12 +740,12 @@
         birthDate: identity.birthDate, gender: identity.gender });
       const subject = { reference: patient.fullUrl };
       const meds = [], results = [];
-      for (const { order, name } of prescriptions) {
+      for (const { order, name, doctor } of prescriptions) {
         const instructions = directions(order);
         meds.push(bundleEntry({ resourceType: "MedicationRequest", status: order.status,
           intent: order.intent || "order", subject, authoredOn: order.authoredOn,
           medicationCodeableConcept: { text: name },
-          requester: order.requester?.display ? { display: order.requester.display } : undefined,
+          requester: doctor !== missing && doctor !== "Name unavailable" ? { display: doctor } : undefined,
           dosageInstruction: instructions === missing ? undefined : [{ text: instructions }] }));
       }
       for (const item of recent) {
@@ -685,7 +766,7 @@
       const documentEntry = bundleEntry({ resourceType: "Composition", status: "final",
         type: { coding: [{ system: "http://loinc.org", code: "60591-5" }] },
         title: "Prescription history and recent results", date: timestamp, subject,
-        author: [{ display: "My medication dashboard" }],
+        author: [{ display: "My Medication Dashboard" }],
         section: [summarySection("Prescription history", "10160-0", meds),
           summarySection("Recent results", "30954-2", results)] });
       return { resourceType: "Bundle", type: "document", timestamp,
