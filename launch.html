@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in | SMART Patient App</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <style>
+    body { background:#faf8f4; color:#3e342e; font:1.2rem/1.5 "Times New Roman",Times,serif; margin:0; padding:1rem }
+    main { max-width:34rem; margin:12vh auto; background:white; border:1px solid #d8c8b8; border-top:7px solid #49634f; border-radius:1rem; padding:clamp(1.2rem,4vw,2.5rem) }
+    h1 { color:#294634; font-weight:normal; line-height:1.1 }
+    #error { color:#77412e; overflow-wrap:anywhere }
+  </style>
 </head>
 <body>
   <main>
@@ -35,7 +41,7 @@
       // Public client. The sandbox does not require a registered secret.
       clientId: "my_web_app",
       // launch/patient asks the sandbox to pick the patient during sign-in.
-      scope: "launch/patient openid fhirUser patient/Patient.read patient/AllergyIntolerance.read patient/Condition.read patient/MedicationRequest.read patient/Immunization.read patient/Observation.read",
+      scope: "launch/patient openid fhirUser patient/Patient.read patient/AllergyIntolerance.read patient/Condition.read patient/MedicationRequest.read patient/Immunization.read patient/Observation.read patient/MedicationDispense.read",
       // Must be this app's index.html. fhir-client turns the relative URL
       // into the full GitHub Pages URL before sending it.
       redirectUri: "index.html",
