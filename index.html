@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My health record</title>
+  <title>My medication history</title>
   <script defer src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <style>
     body { margin: 0; background: #f3f7f8; color: #163343; font: 1rem/1.55 system-ui, sans-serif; }
@@ -32,12 +32,36 @@
       #results div { grid-template-columns: 1fr; gap: .2rem; }
       #results dd { text-align: left; }
     }
+    [hidden] { display: none !important; }
+    #identity dl div:first-child { grid-column: auto; }
+    #name { font-size: 1.08rem; }
+    #history h2 { font-size: 1.5rem; margin-bottom: 0; }
+    #history p { margin: .4rem 0 1rem; color: #405969; }
+    #filters { display: flex; gap: .75rem; flex-wrap: wrap; }
+    #filters label { flex: 1 1 10rem; font-weight: 600; min-width: 0; }
+    #filters label:first-child { flex-grow: 2; }
+    input, select { display: block; width: 100%; box-sizing: border-box; font: inherit;
+      font-weight: 400; color: inherit; background: white; padding: .65rem; margin-top: .25rem;
+      border: 1px solid #78909b; border-radius: .5rem; }
+    :focus-visible { outline: 3px solid #1267ae; outline-offset: 3px; }
+    #history #med-status { margin: 1rem 0; }
+    details { border-top: 1px solid #dbe5e7; }
+    summary { cursor: pointer; padding: 1rem 0; color: #00675f; }
+    summary strong { color: #163343; font-size: 1.08rem; }
+    summary small { margin: .4rem 0 0 1.1rem; }
+    .badge { display: inline-block; border-radius: 1rem; font-size: .9rem; font-weight: 600;
+      background: #edf1f4; color: #344e5c; padding: .12rem .65rem; margin-right: .6rem; }
+    .active { background: #dcf5ed; color: #005c50; }
+    details dl { background: #f3f7f8; border-radius: .65rem; padding: 1rem; margin-bottom: 1rem; }
+    details dt { font-weight: 650; }
+    details dd { font-weight: 400; white-space: pre-line; }
+    details dd + dt { margin-top: .8rem; }
   </style>
 </head>
 <body>
   <main>
     <header>
-      <h1>My health record</h1>
+      <h1>My medication history</h1>
       <a href="./" id="sign-out" hidden>Sign out</a>
     </header>
     <p id="status" role="status">Loading your record…</p>
@@ -57,6 +81,20 @@
           <div><dt>Birth date</dt><dd id="birth"></dd></div>
           <div><dt>Age</dt><dd id="age"></dd></div>
         </dl>
+      </section>
+      <section id="history" aria-labelledby="med-title">
+        <h2 id="med-title">Prescriptions</h2>
+        <p>These records show what was prescribed. They don’t confirm what you took. Select a medication to see details.</p>
+        <div id="filters" hidden>
+          <label>Search medications
+            <input type="search" id="search" placeholder="Medication name" autocomplete="off">
+          </label>
+          <label>Prescription status
+            <select id="filter"><option value="">All statuses</option></select>
+          </label>
+        </div>
+        <p id="med-status" role="status">Loading prescriptions…</p>
+        <div id="med-list"></div>
       </section>
       <section>
         <h2>Recent results</h2>
@@ -210,6 +248,139 @@
       field("results").hidden = false;
     }
 
+    const prescriptions = [];
+    const statuses = {
+      active: "Active", completed: "Completed", stopped: "Stopped", cancelled: "Cancelled",
+      "on-hold": "On hold", draft: "Draft", unknown: "Unknown"
+    };
+
+    // Read the supplied label or coding display, keeping the strength when included in the name.
+    function conceptLabel(concept) {
+      if (concept?.text?.trim()) return concept.text.trim();
+      for (const coding of concept?.coding || []) {
+        if (coding.display) return coding.display;
+      }
+      return "";
+    }
+
+    // Use the prescription's own medication fields or embedded Medication. No extra reads are made.
+    function drugName(order) {
+      const direct = conceptLabel(order.medicationCodeableConcept) || order.medicationReference?.display;
+      if (direct) return direct;
+      const reference = order.medicationReference?.reference;
+      for (const entry of order.contained || []) {
+        if (entry.resourceType === "Medication" && reference === "#" + entry.id) {
+          return conceptLabel(entry.code) || "Medication name unavailable";
+        }
+      }
+      return "Medication name unavailable";
+    }
+
+    // Show the original dosageInstruction text. Label structured doses separately if full directions are absent.
+    function directions(order) {
+      const lines = [];
+      for (const instruction of order.dosageInstruction || []) {
+        if (instruction.text?.trim()) {
+          lines.push(instruction.text);
+          continue;
+        }
+        if (instruction.patientInstruction) lines.push(instruction.patientInstruction);
+        for (const rate of instruction.doseAndRate || []) {
+          const dose = rate.doseQuantity;
+          if (dose?.value != null) lines.push("Recorded dose: " + (dose.comparator || "") +
+            dose.value + " " + (dose.unit || dose.code || ""));
+        }
+      }
+      return lines.join("\n") || missing;
+    }
+
+    // Put each record field on screen as plain text, even when the server sends special characters.
+    function addText(parent, tag, value) {
+      const element = document.createElement(tag);
+      element.textContent = value;
+      parent.appendChild(element);
+      return element;
+    }
+
+    // Build one expandable prescription from status, authoredOn, directions and requester display.
+    function prescriptionRow(record) {
+      const order = record.order;
+      const details = document.createElement("details");
+      const summary = addText(details, "summary", "");
+      addText(summary, "strong", record.name);
+      const meta = addText(summary, "small", "");
+      const badge = addText(meta, "span", statuses[order.status] || "Unknown");
+      badge.className = order.status === "active" ? "badge active" : "badge";
+      addText(meta, "span", order.authoredOn ? "Prescribed " + displayDate(order.authoredOn) : "Date unavailable");
+      const info = addText(details, "dl", "");
+      addText(info, "dt", "Dosage instructions");
+      addText(info, "dd", directions(order));
+      addText(info, "dt", "Prescriber");
+      addText(info, "dd", order.requester?.display || missing);
+      if (order.statusReason) {
+        addText(info, "dt", "Reason for status");
+        addText(info, "dd", conceptLabel(order.statusReason) || missing);
+      }
+      return details;
+    }
+
+    // Filter the downloaded names and statuses locally so typing never sends another search to the server.
+    function renderPrescriptions() {
+      const term = field("search").value.trim().toLowerCase();
+      const status = field("filter").value;
+      const list = field("med-list");
+      list.replaceChildren();
+      let count = 0;
+      for (const record of prescriptions) {
+        if (status && status !== record.order.status) continue;
+        if (!record.name.toLowerCase().includes(term)) continue;
+        list.appendChild(prescriptionRow(record));
+        count++;
+      }
+      field("med-status").textContent = count
+        ? "Showing " + count + " of " + prescriptions.length + " prescription records · Newest first"
+        : "No matches. Clear your search or choose All statuses.";
+    }
+
+    // Compare authoredOn dates locally to show newest prescriptions first and undated ones last.
+    function byPrescriptionDate(a, b) {
+      return b.date - a.date;
+    }
+
+    // Request all MedicationRequest pages for this patient only. Keep repeat prescriptions as separate records.
+    async function loadPrescriptions(client) {
+      try {
+        const id = client.patient.id;
+        if (!id) throw new Error("Missing patient");
+        const query = new URLSearchParams({ patient: id });
+        const orders = await client.request("MedicationRequest?" + query, { flat: true, pageLimit: 0 });
+        const available = new Set();
+        for (const order of orders) {
+          if (order.resourceType !== "MedicationRequest" || order.status === "entered-in-error" ||
+              order.doNotPerform || ["plan", "proposal", "option"].includes(order.intent)) continue;
+          const ref = order.subject?.reference?.split("/_history/")[0];
+          if (ref && !("/" + ref).endsWith("/Patient/" + id)) continue;
+          const time = Date.parse(order.authoredOn);
+          prescriptions.push({ order, name: drugName(order), date: Number.isFinite(time) ? time : -Infinity });
+          available.add(order.status);
+        }
+        if (!prescriptions.length) {
+          field("med-status").textContent = "No prescriptions were found for this sandbox patient.";
+          return;
+        }
+        prescriptions.sort(byPrescriptionDate);
+        for (const [status, label] of Object.entries(statuses)) {
+          if (available.has(status)) addText(field("filter"), "option", label).value = status;
+        }
+        field("search").addEventListener("input", renderPrescriptions);
+        field("filter").addEventListener("change", renderPrescriptions);
+        field("filters").hidden = false;
+        renderPrescriptions();
+      } catch {
+        field("med-status").textContent = "We couldn’t load your prescriptions. Please sign in again or try later.";
+      }
+    }
+
     // Restore SMART sign-in and request Patient first. Name, gender, birth date and age
     // stay visible even when the separate Observation search fails.
     async function start() {
@@ -236,7 +407,7 @@
         return;
       }
       try {
-        await loadResults(client);
+        await Promise.all([loadPrescriptions(client), loadResults(client)]);
       } catch {
         field("message").textContent = "We couldn’t load your recent results. Please try again later.";
       }
