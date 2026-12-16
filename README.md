@@ -12,6 +12,15 @@ A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in agains
 | `.nojekyll` | Serves the files as-is on GitHub Pages. |
 | `README.md` | Application documentation, launch and sign-in instructions and credential requirement explanations. |
 
+
+## Launch and Sign-In Instructions 
+This application is preconfigured to use the SMART Health IT R4 sandbox through a patient standalone launch. No additional configuration is required. 
+1. Open [My Medication Dashboard] (https://ebro03.github.io/My-Medication-Dashboard/). 
+2. Click **Sign in**.
+3. Select a synthetic patient from the SMART Health IT R4 sandbox.
+4. Complete the authorization process if prompted.
+5. After successful sign-in, the application will display the selected patient's medication dashboard. 
+
 ## Publish and verify
 
 1. Put these files, including `.nojekyll`, at the root of a GitHub project repository and push them to `main`.
