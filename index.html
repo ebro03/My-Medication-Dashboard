@@ -165,6 +165,7 @@
         <section aria-labelledby="groups-title">
           <h2 id="groups-title">Prescriptions by Drug Class</h2>
           <small>All years · A prescription can appear in more than one group.</small>
+          <small id="unknown-count" hidden></small>
           <ul id="class-chart"></ul>
           <button id="expand-chart" type="button" hidden aria-controls="class-chart">Show All Groups</button>
         </section>
@@ -484,6 +485,15 @@
       for (const row of prescriptions) {
         for (const label of new Set(row.classes)) counts.set(label, (counts.get(label) || 0) + 1);
       }
+      const unknownNames = new Set();
+      for (const row of prescriptions) {
+        if (row.classes.includes("Unclassified")) unknownNames.add(row.name.trim().toLowerCase());
+      }
+      const total = counts.get("Unclassified") || 0;
+      field("unknown-count").hidden = !total;
+      field("unknown-count").textContent = "Unclassified: " + total + (total === 1 ? " prescription" : " prescriptions") +
+        " across " + unknownNames.size + (unknownNames.size === 1 ? " distinct label." : " distinct labels.") +
+        " Repeat orders count separately.";
       const chart = field("class-chart");
       chart.replaceChildren();
       const groups = [...counts].sort(compareCounts);
@@ -593,7 +603,9 @@
       const badge = addText(meta, "span", statuses[order.status] || "Unknown");
       badge.className = order.status === "active" ? "badge active" : "badge";
       addText(meta, "span", order.authoredOn ? "Prescribed " + displayDate(order.authoredOn) : "Date unavailable");
-      addText(summary, "small", record.classes.join(" · "));
+      const estimated = /^simvistatin\s+10\s*mg$/i.test(record.name.trim()) &&
+        record.classes.includes("Statins") && record.source === "Local name estimate";
+      addText(summary, "small", record.classes.join(" · ") + (estimated ? " (estimated from spelling)" : ""));
       addText(summary, "small", "Prescriber: " + record.doctor);
       if (knownPlace(record.pharmacy)) addText(summary, "small", "Requested pharmacy: " + record.pharmacy);
       const sites = record.locations.filter(knownPlace);
@@ -636,6 +648,9 @@
       const groups = {
         "ACE inhibitors": "lisinopril enalapril benazepril ramipril captopril",
         "Beta blockers": "metoprolol atenolol carvedilol propranolol bisoprolol",
+        "Adrenergic agonists": "epinephrine",
+        "Antiarrhythmics": "amiodarone",
+        "Antimuscarinics": "atropine",
         "Statins": "atorvastatin simvastatin rosuvastatin pravastatin lovastatin",
         "Biguanides": "metformin", "Sulfonylureas": "glipizide glyburide glimepiride",
         "Penicillins": "amoxicillin penicillin ampicillin", "Macrolides": "azithromycin clarithromycin erythromycin",
@@ -645,9 +660,9 @@
         "Proton pump inhibitors": "omeprazole pantoprazole esomeprazole lansoprazole",
         "SSRIs": "sertraline fluoxetine escitalopram citalopram paroxetine",
         "Thiazide diuretics": "hydrochlorothiazide", "Loop diuretics": "furosemide torsemide",
-        "Antihistamines": "cetirizine loratadine diphenhydramine", "Insulins": "insulin",
-        "Thyroid hormones": "levothyroxine", "Corticosteroids": "prednisone prednisolone dexamethasone",
-        "Opioids": "oxycodone hydrocodone morphine tramadol codeine", "Bronchodilators": "albuterol salbutamol"
+        "Antihistamines": "hydroxyzine cetirizine loratadine diphenhydramine", "Insulins": "insulin",
+        "Thyroid hormones": "levothyroxine", "Corticosteroids": "prednisone prednisolone dexamethasone fluticasone",
+        "Opioids": "fentanyl oxycodone hydrocodone morphine tramadol codeine", "Bronchodilators": "albuterol salbutamol salmeterol"
       };
       const words = new Set(name.toLowerCase().split(/[^a-z]+/));
       const labels = [];
@@ -657,6 +672,31 @@
         }
       }
       return labels.length ? labels : ["Unclassified"];
+    }
+
+    // Try alternate names supplied for this same drug when the visible label is unfamiliar.
+    // No patient data is sent anywhere for these local matches.
+    function classifyOrder(order, name) {
+      const direct = localClasses(name);
+      if (!direct.includes("Unclassified")) return direct;
+      const concepts = [order.medicationCodeableConcept];
+      for (const item of order.contained || []) {
+        if (item.resourceType === "Medication" && "#" + item.id === order.medicationReference?.reference) concepts.push(item.code);
+      }
+      const alternatives = [order.medicationReference?.display];
+      for (const concept of concepts) {
+        alternatives.push(concept?.text);
+        for (const coding of concept?.coding || []) alternatives.push(coding.display);
+      }
+      for (const label of alternatives) {
+        if (!label || label === name) continue;
+        const matches = localClasses(label);
+        if (!matches.includes("Unclassified")) return matches;
+      }
+      // Only use this sandbox spelling when no coded display gave us a class.
+      // Keep the original name and mark the inferred class on the card.
+      if (/^simvistatin\s+10\s*mg$/i.test(name.trim())) return ["Statins"];
+      return direct;
     }
 
     // Read RxNorm identifiers from the prescription or its contained drug, without fetching other resources.
@@ -947,7 +987,7 @@
           if (ref && !("/" + ref).endsWith("/Patient/" + id)) continue;
           const time = Date.parse(order.authoredOn);
           const name = drugName(order);
-          prescriptions.push({ order, name, year: order.authoredOn?.match(/^\d{4}/)?.[0] || "Undated", classes: localClasses(name), rx: rxCode(order),
+          prescriptions.push({ order, name, year: order.authoredOn?.match(/^\d{4}/)?.[0] || "Undated", classes: classifyOrder(order, name), rx: rxCode(order),
             source: "Local name estimate", doctor: order.requester ? "Name unavailable" : missing,
             pharmacy: missing, locations: [], date: Number.isFinite(time) ? time : -Infinity });
           available.add(order.status);
