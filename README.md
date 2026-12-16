@@ -1,16 +1,16 @@
-# SMART Patient App
+# My Medication Dashboard
 
-A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in against the SMART Health IT R4 sandbox. The app builds an International Patient Summary from that record and can create a SMART Health Link for it.
+A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in against the SMART Health IT R4 sandbox. The app builds an interactive dashboard that lets patients easily review their current and past prescriptions, medication details, and recent health results. Patients can also select and share their health information using a SMART Health Link and QR code. 
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | App home and OAuth redirect target. Shows an International Patient Summary and can create a SMART Health Link. |
+| `index.html` | App home and OAuth redirect target. Displays an interactive medication dashboard, retrieves FHIR data, and allows patients to review and share selected health information. |
 | `launch.html` | Patient standalone launch. Calls `FHIR.oauth2.authorize()`. |
 | `health.html` | Static hosting smoke check. |
 | `.nojekyll` | Serves the files as-is on GitHub Pages. |
-| `README.md` | Publishing instructions and how to sign in. |
+| `README.md` | Application documentation, launch and sign-in instructions and credential requirement explanations. |
 
 ## Publish and verify
 
