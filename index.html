@@ -113,6 +113,21 @@
     .sample-label { font-size:.93rem; color:#364b38; background:#f5f8ef; border:1px solid #91a48b; border-radius:2rem; padding:.18rem .7rem; white-space:nowrap }
     #history h2 { margin-bottom:1rem }
     #review .privacy { margin:1rem 0 0; color:#533e2e; font-size:1.05rem }
+    #overview { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-top:1rem }
+    #overview section { margin:0; min-width:0; padding:1.35rem }
+    #overview h2 { font-size:1.55rem }
+    #class-chart { list-style:none; padding:0; margin:1rem 0 .5rem }
+    #class-chart li { display:grid; grid-template-columns:1fr auto; column-gap:1rem; margin:.65rem 0 }
+    #class-chart li>div { grid-column:1/-1; background:#e8eee4; border-radius:1rem; margin-top:.15rem }
+    #class-chart li>div>div { height:.46rem; background:#58755a; border-radius:1rem }
+    #expand-chart { color:#664732; background:transparent; text-decoration:underline; padding:0 }
+    #progress { display:block; width:100%; height:.85rem; accent-color:#49634f }
+    #review-totals { display:grid; grid-template-columns:1fr 1fr; gap:.7rem; margin:1rem 0 }
+    #review-totals div { background:#f1ebe2; border-radius:.5rem; padding:.55rem .75rem }
+    #review-totals dd { font-size:1.4rem; color:#374f3a }
+    .answer-box { display:block; background:#e8eee4; padding:1rem; border-radius:0 0 .7rem .7rem }
+    .answer-label { color:#3c573e; font-weight:bold }
+    @media(max-width:46rem) { #overview { grid-template-columns:minmax(0,1fr) } }
   </style>
   <script async src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 </head>
@@ -146,6 +161,26 @@
         <div><dt>Prescribers</dt><dd id="doctor-count">—</dd></div>
         <div><dt>Known Drug Classes</dt><dd id="classes-count">—</dd></div>
       </dl>
+      <div id="overview" hidden>
+        <section aria-labelledby="groups-title">
+          <h2 id="groups-title">Prescriptions by Drug Class</h2>
+          <small>All years · A prescription can appear in more than one group.</small>
+          <ul id="class-chart"></ul>
+          <button id="expand-chart" type="button" hidden aria-controls="class-chart">Show All Groups</button>
+        </section>
+        <section aria-labelledby="check-title">
+          <h2 id="check-title">My Medication Review</h2>
+          <p id="review-progress" role="status"></p>
+          <progress id="progress" aria-labelledby="review-progress" value="0" max="1"></progress>
+          <dl id="review-totals">
+            <div><dt>Taking</dt><dd id="answer-0">0</dd></div>
+            <div><dt>Not Taking</dt><dd id="answer-1">0</dd></div>
+            <div><dt>Taking Differently</dt><dd id="answer-2">0</dd></div>
+            <div><dt>Unsure</dt><dd id="answer-3">0</dd></div>
+          </dl>
+          <small>Open a prescription below to record your answer. Answers clear on refresh or sign-out and stay out of your medical record and shared summary.</small>
+        </section>
+      </div>
       <section id="history" aria-labelledby="med-title">
         <h2 id="med-title">Medication History</h2>
         <div id="filters" hidden>
@@ -210,7 +245,7 @@
       </section>
       <section aria-labelledby="share-title">
         <h2 id="share-title">Share My Health Record</h2>
-        <p>Choose what to share. Each group includes records hidden by your filters.</p>
+        <p>Each group includes prescriptions hidden by filters. Your review answers stay private.</p>
         <fieldset id="choices" disabled>
           <legend>Include in My Summary</legend>
           <label><input type="checkbox" id="include-demographics" autocomplete="off">Name, gender and birth date</label>
@@ -440,6 +475,114 @@
       return Boolean(label) && ![missing,"Unavailable","Name unavailable"].includes(label);
     }
 
+    const answers = ["Taking", "Not taking", "Taking differently", "Unsure"];
+    let showAllClasses = false;
+
+    // Count each prescription once per assigned class, including records hidden by dashboard filters.
+    function drawClasses() {
+      const counts = new Map();
+      for (const row of prescriptions) {
+        for (const label of new Set(row.classes)) counts.set(label, (counts.get(label) || 0) + 1);
+      }
+      const chart = field("class-chart");
+      chart.replaceChildren();
+      const groups = [...counts].sort(compareCounts);
+      for (const [label, count] of groups.slice(0, showAllClasses ? groups.length : 5)) {
+        const line = addText(chart, "li", "");
+        addText(line, "span", label);
+        addText(line, "strong", String(count));
+        const bar = addText(line, "div", "");
+        bar.setAttribute("aria-hidden", "true");
+        const fill = addText(bar, "div", "");
+        fill.setAttribute("style", "width:" + (100 * count / groups[0][1]) + "%");
+      }
+      field("expand-chart").hidden = groups.length <= 5;
+      field("expand-chart").textContent = showAllClasses ? "Show Top 5" : "Show All " + groups.length + " Groups";
+      field("expand-chart").setAttribute("aria-expanded", String(showAllClasses));
+    }
+
+    // Rank groups by count, then alphabetically when counts are equal.
+    function compareCounts(a,b) {
+      return b[1] - a[1] || a[0].localeCompare(b[0]);
+    }
+
+    // Expand or shorten the chart without changing the prescription filters.
+    function toggleChart() {
+      showAllClasses = !showAllClasses;
+      drawClasses();
+    }
+
+    // Summarize the patient's answers across all orders, independent of their prescription status.
+    function updateReview() {
+      const totals = [0,0,0,0];
+      let reviewedCount = 0;
+      for (const row of prescriptions) {
+        const index = answers.indexOf(row.answer);
+        if (index >= 0) {
+          totals[index]++;
+          reviewedCount++;
+        }
+      }
+      field("review-progress").textContent = reviewedCount + " of " + prescriptions.length + " prescriptions reviewed";
+      field("progress").max = prescriptions.length || 1;
+      field("progress").value = reviewedCount;
+      for (let i=0; i<answers.length; i++) field("answer-" + i).textContent = totals[i];
+    }
+
+    // Keep answers in memory on the local card model, separate from the prescription and shared file.
+    function saveAnswer(event) {
+      const select = event.currentTarget;
+      select.row.answer = select.value;
+      select.marker.textContent = select.value ? "Your answer: " + select.value : "";
+      select.marker.hidden = !select.value;
+      updateReview();
+    }
+
+    // Show recorded quantities with their original units. Never supply a missing tablet count or dose.
+    function recordedAmount(q) {
+      if (q?.value == null) return "";
+      const unit = q.unit || q.code || "";
+      return ((q.comparator || "") + q.value + " " + unit).trim();
+    }
+
+    // Show optional fields only when supplied, keeping an explicit zero for authorized refills.
+    function detail(info, label, value) {
+      if (value == null || value === "") return;
+      addText(info, "dt", label);
+      addText(info, "dd", String(value));
+    }
+
+    // Read dosage routes, recorded timing and dispenseRequest fields without calculating refills remaining.
+    function pharmacyDetails(info, order) {
+      const instructions = order.dosageInstruction || [];
+      for (let i=0; i<instructions.length; i++) {
+        const item = instructions[i];
+        const suffix = instructions.length > 1 ? " (instruction " + (i+1) + ")" : "";
+        detail(info, "Route" + suffix, conceptLabel(item.route));
+        const repeat = item.timing?.repeat;
+        let frequency = conceptLabel(item.timing?.code);
+        if (!frequency && repeat?.frequency && repeat.period && repeat.periodUnit) {
+          const units = {s:"second",min:"minute",h:"hour",d:"day",wk:"week",mo:"month",a:"year"};
+          const unit = units[repeat.periodUnit];
+          const times = repeat.frequency + (repeat.frequencyMax ? "–" + repeat.frequencyMax : "");
+          const period = repeat.period + (repeat.periodMax ? "–" + repeat.periodMax : "");
+          if (unit) frequency = times + (times === "1" ? " time" : " times") + " per " + period + " " + unit + (period === "1" ? "" : "s");
+        }
+        if (item.asNeededBoolean || item.asNeededCodeableConcept) frequency = frequency ? frequency + " (as needed)" : "As needed";
+        detail(info, "Recorded timing" + suffix, frequency);
+      }
+      const request = order.dispenseRequest;
+      if (!request) return;
+      detail(info, "Quantity per fill", recordedAmount(request.quantity));
+      detail(info, "Expected supply per fill", recordedAmount(request.expectedSupplyDuration));
+      detail(info, "Authorized refills", request.numberOfRepeatsAllowed);
+      if (request.numberOfRepeatsAllowed != null) addText(info,"dd","Original authorization. Refills remaining are unknown.");
+      detail(info, "Valid from", displayDate(request.validityPeriod?.start));
+      detail(info, "Valid through", displayDate(request.validityPeriod?.end));
+    }
+
+    field("expand-chart").addEventListener("click", toggleChart);
+
     // Build one expandable prescription from status, authoredOn, directions and requester display.
     function prescriptionRow(record) {
       const order = record.order;
@@ -464,6 +607,21 @@
         addText(info, "dt", "Reason for status");
         addText(info, "dd", conceptLabel(order.statusReason) || missing);
       }
+      pharmacyDetails(info, order);
+      const marker = addText(summary, "small", record.answer ? "Your answer: " + record.answer : "");
+      marker.className = "answer-label";
+      marker.hidden = !record.answer;
+      const label = addText(details, "label", "Are you taking this medication as prescribed?");
+      label.className = "answer-box";
+      const select = addText(label, "select", "");
+      select.setAttribute("autocomplete", "off");
+      select.setAttribute("aria-label", "Your review of " + record.name + " " + (order.authoredOn || ""));
+      addText(select, "option", "Not reviewed").value = "";
+      for (const answer of answers) addText(select, "option", answer).value = answer;
+      select.value = record.answer || "";
+      select.row = record;
+      select.marker = marker;
+      select.addEventListener("change", saveAnswer);
       return details;
     }
 
@@ -660,6 +818,9 @@
       }
       field("active-count").textContent = active;
       field("past-count").textContent = past;
+      field("overview").hidden = !prescriptions.length;
+      drawClasses();
+      updateReview();
     }
 
     // Compare names, classes or prescription dates. Undated records always follow dated records.
