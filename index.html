@@ -467,8 +467,14 @@
       return details;
     }
 
-    // Match common generic names locally. Unknown products stay unclassified until a code lookup succeeds.
+    // Match known brands and generic names locally. Unknown products stay unclassified until a code lookup succeeds.
     function localClasses(name) {
+      // Match the three mini-pill brands and the specific generic pill strength, not every hormone product.
+      if (/\b(errin|jolivette|camila)\b/i.test(name) ||
+          (/\bnorethindrone\s+(?:0?\.35\s*mg|350\s*mcg)\b/i.test(name) &&
+           /\b(tablets?|tabs?|oral|pill|pack)\b/i.test(name) && !/estradiol|acetate/i.test(name))) {
+        return ["Progestin-only birth control pills"];
+      }
       const groups = {
         "ACE inhibitors": "lisinopril enalapril benazepril ramipril captopril",
         "Beta blockers": "metoprolol atenolol carvedilol propranolol bisoprolol",
@@ -530,8 +536,10 @@
           cache.set(row.rx, [...labels]);
         }
         if (cache.get(row.rx).length) {
-          row.classes = cache.get(row.rx);
-          row.source = "RxClass";
+          const pill = "Progestin-only birth control pills";
+          const keepPill = row.classes.includes(pill);
+          row.classes = keepPill ? [...new Set([pill, ...cache.get(row.rx)])] : cache.get(row.rx);
+          row.source = keepPill ? "Local name estimate and RxClass" : "RxClass";
           updated++;
         }
       }
