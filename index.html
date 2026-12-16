@@ -68,6 +68,17 @@
       #stats div,#results div { padding:.7rem }
       #results dd { font-size:1.05rem }
     }
+    .notice,#review { background:#f1ebe1; border-left:4px solid #805e48; padding:1rem; margin:1rem 0 }
+    #med-list.timeline { grid-template-columns:1fr; border-left:2px solid #8fa68e; padding-left:1.25rem; margin-left:.55rem }
+    .timeline h3 { margin:.5rem 0 0; color:#405d47; font-size:1.55rem; position:relative }
+    .timeline h3::before { content:""; position:absolute; left:-1.72rem; top:.68rem; width:.8rem; height:.8rem; border-radius:50%; background:#725641 }
+    fieldset { min-width:0; border:1px solid #baa997; border-radius:.65rem; margin:1rem 0; padding:1rem }
+    #choices label { display:block; padding:.35rem 0; font-weight:normal }
+    #choices input { width:1.1rem; min-height:0; height:1.1rem; display:inline-block; accent-color:#405d47; vertical-align:middle; margin:0 .45rem 0 0 }
+    #review pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:18rem; overflow:auto; font-size:.9rem; padding:1rem }
+    #preview,#copy { background:#725641; margin-right:.6rem }
+    #share,#open-link { display:inline-block; margin-top:.75rem }
+    #preview-items p { white-space:pre-line; border-bottom:1px solid #d8c8b8; padding-bottom:.6rem }
   </style>
   <script async src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 </head>
@@ -77,6 +88,9 @@
       <h1>My Medication Dashboard</h1>
       <a href="./" id="sign-out" hidden>Sign out</a>
     </header>
+    <aside class="notice"><strong>Synthetic data only · Educational demo</strong><br>
+      Records may be incomplete. A prescription doesn’t confirm use, and missing data doesn’t mean an event never happened.
+      Drug classes may be estimates. Do not use this dashboard for treatment decisions.</aside>
     <p id="status" role="status">Loading your record…</p>
     <section id="signed-out" hidden>
       <h2>Sign In to See Your Record</h2>
@@ -111,16 +125,19 @@
           <label>Prescription Status
             <select id="filter"><option value="">All Statuses</option></select>
           </label>
-          <label>Sort By<select id="sort">
+          <label id="sort-wrap">Sort By<select id="sort">
             <option value="">Newest First</option><option value="old">Oldest First</option>
             <option value="name">Name A–Z</option><option value="class">Drug Class</option>
           </select></label>
           <label>Drug Class<select id="classes"></select></label>
           <label>Prescriber<select id="doctor"></select></label>
-          <label>Requested Pharmacy<select id="pharmacy"></select></label>
-          <label>Fill Location<select id="locations"></select></label>
+          <label>View<select id="view"><option value="">Cards</option><option value="timeline">Timeline</option></select></label>
+          <label>Prescription Year<select id="year"></select></label>
+          <label id="pharmacy-wrap" hidden>Requested Pharmacy<select id="pharmacy"></select></label>
+          <label id="locations-wrap" hidden>Fill Location<select id="locations"></select></label>
           <button id="clear" type="button">Clear Filters</button>
         </div>
+        <small id="timeline-note" hidden>Grouped by the date prescribed, newest first. These dates don’t indicate when a medication was taken or stopped.</small>
         <p id="fill-info" class="muted" role="status"></p>
         <div id="class-tools" hidden>
           <small id="class-info" role="status">Drug classes are estimates based on medication names.</small>
@@ -142,18 +159,32 @@
       </section>
       <section aria-labelledby="share-title">
         <h2 id="share-title">Share My Health Record</h2>
-        <p><strong>Sandbox use only.</strong> Creating a SMART Health Link uploads an encrypted
-          summary to the public vaxx.link demo service. It includes your name, gender, birth date,
-          all listed prescriptions (even those hidden by filters) and recent results. Fill locations and class estimates are excluded.</p>
-        <p>Anyone with the link or QR code can read the summary through the demo viewer.
-          Signing out does not revoke access. Use test data only.</p>
-        <button id="share" type="button" disabled>Create SMART Health Link</button>
+        <p>Prepare a summary for a visit without retyping your prescriptions. Choose records below.
+          Your dashboard filters do not limit sharing. Counts refer to FHIR records.</p>
+        <fieldset id="choices" disabled>
+          <legend>Include in My Summary</legend>
+          <label><input type="checkbox" id="include-demographics" autocomplete="off">Name, gender and birth date</label>
+          <label><input type="checkbox" id="include-active" autocomplete="off">Active prescriptions<span id="count-active"></span></label>
+          <label><input type="checkbox" id="include-past" autocomplete="off">Past prescriptions (completed, stopped or cancelled)<span id="count-past"></span></label>
+          <label><input type="checkbox" id="include-other" autocomplete="off">Other prescriptions (paused, draft or unknown)<span id="count-other"></span></label>
+          <label><input type="checkbox" id="include-results" autocomplete="off">Recent results<span id="count-results"></span></label>
+        </fieldset>
+        <p><strong>Demo only.</strong> Creating a link uploads the encrypted selection to the public vaxx.link demo service.
+          Anyone with the link or QR code can read it. Changing your selection or signing out won’t revoke a previous link.</p>
+        <button type="button" id="preview" disabled>Preview My Summary</button>
+        <div id="review" hidden>
+          <h3>Recipient Preview</h3>
+          <div id="preview-items"></div>
+          <details><summary>Review Exact FHIR Data</summary><pre id="file-preview" tabindex="0"></pre></details>
+        </div>
+        <button id="share" type="button" hidden disabled>Create SMART Health Link</button>
         <p id="share-status" role="status">Waiting for prescriptions and results…</p>
         <div id="shared" hidden>
           <div id="qr" role="img" aria-label="QR code for this SMART Health Link"></div>
           <label for="share-link">SMART Health Link</label>
           <input id="share-link" readonly autocomplete="off" spellcheck="false">
-          <button id="copy" type="button">Copy link</button>
+          <button id="copy" type="button">Copy Link</button>
+          <a id="open-link" target="_blank" rel="noopener noreferrer">Open Shared Summary ↗</a>
         </div>
       </section>
     </div>
@@ -354,6 +385,11 @@
       return element;
     }
 
+    // Show place filters and card labels only for usable pharmacy or dispensing names.
+    function knownPlace(label) {
+      return Boolean(label) && ![missing,"Unavailable","Name unavailable"].includes(label);
+    }
+
     // Build one expandable prescription from status, authoredOn, directions and requester display.
     function prescriptionRow(record) {
       const order = record.order;
@@ -366,8 +402,9 @@
       addText(meta, "span", order.authoredOn ? "Prescribed " + displayDate(order.authoredOn) : "Date unavailable");
       addText(summary, "small", record.classes.join(" · "));
       addText(summary, "small", "Prescriber: " + record.doctor);
-      addText(summary, "small", "Requested pharmacy: " + record.pharmacy);
-      addText(summary, "small", "Fill location: " + (record.locations.join(", ") || "Checking…"));
+      if (knownPlace(record.pharmacy)) addText(summary, "small", "Requested pharmacy: " + record.pharmacy);
+      const sites = record.locations.filter(knownPlace);
+      if (sites.length) addText(summary, "small", "Fill location: " + sites.join(", "));
       const info = addText(details, "dl", "");
       addText(info, "dt", "Dosage instructions");
       addText(info, "dd", directions(order));
@@ -538,11 +575,14 @@
 
     // Build filter menus and counts from the full prescription history. Filters do not change these totals.
     function refreshOptions() {
-      const menus = { classes:"All Classes", doctor:"All Prescribers", pharmacy:"All Pharmacies", locations:"All Locations" };
+      const menus = { year:"All Years", classes:"All Classes", doctor:"All Prescribers", pharmacy:"All Pharmacies", locations:"All Locations" };
       for (const [key, title] of Object.entries(menus)) {
         const choices = new Set();
         for (const row of prescriptions) for (const label of [row[key]].flat()) choices.add(label);
         const select = field(key);
+        if (key === "locations" || key === "pharmacy") {
+          field(key + "-wrap").hidden = ![...choices].some(knownPlace);
+        }
         const previous = select.value;
         select.replaceChildren();
         addText(select, "option", title).value = "";
@@ -566,7 +606,12 @@
 
     // Compare names, classes or prescription dates. Undated records always follow dated records.
     function compareRows(a,b) {
-      const sort = field("sort").value;
+      const sort = field("view").value === "timeline" ? "" : field("sort").value;
+      if (field("view").value === "timeline" && a.year !== b.year) {
+        if (a.year === "Undated") return 1;
+        if (b.year === "Undated") return -1;
+        return b.year.localeCompare(a.year);
+      }
       if (sort === "name") return a.name.localeCompare(b.name);
       if (sort === "class") return a.classes[0].localeCompare(b.classes[0]) || a.name.localeCompare(b.name);
       if (a.date === b.date) return a.name.localeCompare(b.name);
@@ -585,20 +630,31 @@
         if (field("filter").value && field("filter").value !== row.order.status) continue;
         if (!row.name.toLowerCase().includes(term)) continue;
         let ok = true;
-        for (const key of ["classes","doctor","pharmacy","locations"]) {
+        for (const key of ["year","classes","doctor","pharmacy","locations"]) {
           if (field(key).value && ![row[key]].flat().includes(field(key).value)) ok = false;
         }
         if (ok) rows.push(row);
       }
       rows.sort(compareRows);
-      for (const row of rows) list.appendChild(prescriptionRow(row));
+      const timeline = field("view").value === "timeline";
+      list.className = timeline ? "timeline" : "";
+      field("sort-wrap").hidden = timeline;
+      field("timeline-note").hidden = !timeline;
+      let year;
+      for (const row of rows) {
+        if (timeline && year !== row.year) {
+          year = row.year;
+          addText(list,"h3",year);
+        }
+        list.appendChild(prescriptionRow(row));
+      }
       field("med-status").textContent = rows.length ? "Showing " + rows.length + " of " + prescriptions.length + " prescription records" :
         "No matches. Clear filters to see all prescriptions.";
     }
 
     // Reset the local search and sorting controls so the complete history returns newest first.
     function clearFilters() {
-      for (const key of ["search","filter","classes","doctor","pharmacy","locations","sort"]) field(key).value = "";
+      for (const key of ["search","filter","classes","doctor","pharmacy","locations","year","sort"]) field(key).value = "";
       renderPrescriptions();
     }
 
@@ -659,7 +715,7 @@
           if (ref && !("/" + ref).endsWith("/Patient/" + id)) continue;
           const time = Date.parse(order.authoredOn);
           const name = drugName(order);
-          prescriptions.push({ order, name, classes: localClasses(name), rx: rxCode(order),
+          prescriptions.push({ order, name, year: order.authoredOn?.match(/^\d{4}/)?.[0] || "Undated", classes: localClasses(name), rx: rxCode(order),
             source: "Local name estimate", doctor: order.requester ? "Name unavailable" : missing,
             pharmacy: missing, locations: [], date: Number.isFinite(time) ? time : -Infinity });
           available.add(order.status);
@@ -676,8 +732,9 @@
         }
         for (const row of prescriptions) if (row.rx) field("class-tools").hidden = false;
         field("lookup").addEventListener("click", lookupClasses);
+        field("view").addEventListener("change", renderPrescriptions);
         field("clear").addEventListener("click", clearFilters);
-        for (const key of ["classes","doctor","pharmacy","locations","sort"]) field(key).addEventListener("change", renderPrescriptions);
+        for (const key of ["classes","doctor","pharmacy","locations","year","sort"]) field(key).addEventListener("change", renderPrescriptions);
         for (const [status, label] of Object.entries(statuses)) {
           if (available.has(status)) addText(field("filter"), "option", label).value = status;
         }
@@ -733,14 +790,100 @@
       return section;
     }
 
-    // Build a local FHIR document from displayed demographics, all prescriptions and recent values.
+    let reviewed = null;
+    const shareGroups = ["demographics","active","past","other","results"];
+
+    // Group prescription status without assuming that a draft or paused order is a past medication.
+    function groupOf(order) {
+      if (order.status === "active") return "active";
+      return ["completed","stopped","cancelled"].includes(order.status) ? "past" : "other";
+    }
+
+    // Discard an outdated preview when the patient changes their selection. Existing links remain valid.
+    function resetPreview() {
+      reviewed = null;
+      field("review").hidden = true;
+      field("shared").hidden = true;
+      field("share-link").value = "";
+      field("open-link").href = "";
+      field("qr").replaceChildren();
+      field("qr").hidden = false;
+      field("share").hidden = true;
+      field("share").disabled = true;
+      field("share-status").textContent = "Preview your selection before creating a link.";
+    }
+
+    // Count the records available for sharing. No data leaves the browser during selection.
+    function prepareSharing() {
+      const counts = { active:0, past:0, other:0, results:recent.length };
+      for (const row of prescriptions) counts[groupOf(row.order)]++;
+      for (const key of shareGroups) {
+        const input = field("include-" + key);
+        if (key !== "demographics") {
+          input.disabled = !counts[key];
+          input.checked = false;
+          field("count-" + key).textContent = " (" + counts[key] + ")";
+        }
+        input.addEventListener("change", resetPreview);
+      }
+      field("choices").disabled = false;
+      field("preview").disabled = false;
+      resetPreview();
+    }
+
+    // Read a quantity without rounding so the preview matches the encrypted result.
+    function exactValue(item) {
+      const q = quantity(item);
+      if (!q) return missing;
+      return (item.valueQuantity.comparator || "") + item.valueQuantity.value + " " + q.unit;
+    }
+
+    // Show a readable preview plus the exact FHIR file that will be encrypted on the next click.
+    function previewSelection() {
+      resetPreview();
+      const bundle = summaryBundle();
+      if (bundle.entry.length <= 2) {
+        field("share-status").textContent = "Choose at least one prescription group or recent results.";
+        return;
+      }
+      const panel = field("preview-items");
+      panel.replaceChildren();
+      const labels = ["Height","Blood pressure","Systolic","Diastolic","HDL","LDL"];
+      for (const entry of bundle.entry) {
+        const r = entry.resource;
+        if (r.resourceType === "Patient") {
+          addText(panel, "p", r.name ? [patientName(r),r.gender,r.birthDate].filter(Boolean).join(" · ") :
+            "Name, gender and birth date omitted. Other details may still identify you.");
+        } else if (r.resourceType === "MedicationRequest") {
+          addText(panel,"p",[drugName(r),statuses[r.status] || r.status,r.authoredOn,
+            r.requester?.display,r.dosageInstruction?.[0]?.text].filter(Boolean).join(" · "));
+        } else if (r.resourceType === "Observation") {
+          let label = "Result";
+          for (let i=0; i<codes.length; i++) if (matches(r,codes[i])) label = labels[i];
+          let value = exactValue(r);
+          if (r.component) value = exactValue(newest(r.component,"8480-6")) + " / " + exactValue(newest(r.component,"8462-4"));
+          addText(panel,"p",[label,value,dateOf(r)].filter(Boolean).join(" · "));
+        }
+      }
+      field("file-preview").textContent = JSON.stringify(bundle,null,2);
+      reviewed = bundle;
+      field("review").hidden = false;
+      field("share").disabled = false;
+      field("share").hidden = false;
+      field("share-status").textContent = "Preview only. Nothing has been uploaded.";
+    }
+
+    field("preview").addEventListener("click", previewSelection);
+
+    // Build the local document from the selected groups only, with a fresh subject for each preview.
     // Leave out the original patient ID, address, contact information and unrelated clinical notes.
     function summaryBundle() {
-      const patient = bundleEntry({ resourceType: "Patient", name: [{ text: patientName(identity) }],
-        birthDate: identity.birthDate, gender: identity.gender });
+      const patient = bundleEntry(field("include-demographics").checked ? { resourceType: "Patient", name: [{ text: patientName(identity) }],
+        birthDate: identity.birthDate, gender: identity.gender } : { resourceType:"Patient" });
       const subject = { reference: patient.fullUrl };
       const meds = [], results = [];
       for (const { order, name, doctor } of prescriptions) {
+        if (!field("include-" + groupOf(order)).checked) continue;
         const instructions = directions(order);
         meds.push(bundleEntry({ resourceType: "MedicationRequest", status: order.status,
           intent: order.intent || "order", subject, authoredOn: order.authoredOn,
@@ -748,7 +891,7 @@
           requester: doctor !== missing && doctor !== "Name unavailable" ? { display: doctor } : undefined,
           dosageInstruction: instructions === missing ? undefined : [{ text: instructions }] }));
       }
-      for (const item of recent) {
+      for (const item of field("include-results").checked ? recent : []) {
         const result = { resourceType: "Observation", subject, status: item.status || "unknown",
           code: item.code, effectiveDateTime: item.effectiveDateTime, issued: item.issued,
           valueQuantity: item.valueQuantity };
@@ -767,8 +910,8 @@
         type: { coding: [{ system: "http://loinc.org", code: "60591-5" }] },
         title: "Prescription history and recent results", date: timestamp, subject,
         author: [{ display: "My Medication Dashboard" }],
-        section: [summarySection("Prescription history", "10160-0", meds),
-          summarySection("Recent results", "30954-2", results)] });
+        section: [meds.length && summarySection("Prescription history", "10160-0", meds),
+          results.length && summarySection("Recent results", "30954-2", results)].filter(Boolean) });
       return { resourceType: "Bundle", type: "document", timestamp,
         identifier: { system: "urn:ietf:rfc:3986", value: "urn:uuid:" + crypto.randomUUID() },
         entry: [documentEntry, patient, ...meds, ...results] };
@@ -798,7 +941,9 @@
     // On a deliberate click, create a demo link and upload the encrypted file. No FHIR records are changed.
     async function createHealthLink() {
       const button = field("share");
-      if (button.disabled) return;
+      if (button.disabled || !reviewed) return;
+      field("choices").disabled = true;
+      field("preview").disabled = true;
       button.disabled = true;
       const status = field("share-status");
       status.textContent = "Encrypting your summary…";
@@ -807,7 +952,7 @@
       const timeout = setTimeout(() => controller.abort(), 30000);
       try {
         const secret = crypto.getRandomValues(new Uint8Array(32));
-        const encrypted = await encryptSummary(summaryBundle(), secret);
+        const encrypted = await encryptSummary(reviewed, secret);
         status.textContent = "Uploading the encrypted summary…";
         const options = { method: "POST", signal: controller.signal, redirect: "error",
           credentials: "omit", referrerPolicy: "no-referrer" };
@@ -823,6 +968,7 @@
         const payload = { url, key: base64url(secret), label: "Prescription history and recent results" };
         const viewer = "https://viewer.tcpdev.org/shlink.html#shlink:/" +
           base64url(new TextEncoder().encode(JSON.stringify(payload)));
+        field("open-link").href = viewer;
         field("share-link").value = viewer;
         field("shared").hidden = false;
         button.hidden = true;
@@ -832,6 +978,8 @@
         status.textContent = "We couldn’t create a link. Check your connection or try the demo service again later.";
         button.disabled = false;
       } finally {
+        field("choices").disabled = false;
+        field("preview").disabled = false;
         clearTimeout(timeout);
       }
     }
@@ -890,8 +1038,9 @@
       }
       try {
         await Promise.all([loadPrescriptions(client), loadResults(client)]);
-        field("share").disabled = !historyLoaded;
-        field("share-status").textContent = historyLoaded ? "" : "Sharing is unavailable because prescriptions couldn’t load.";
+        if (historyLoaded) prepareSharing();
+        field("share").disabled = true;
+        field("share-status").textContent = historyLoaded ? "Choose records to preview." : "Sharing is unavailable because prescriptions couldn’t load.";
       } catch {
         field("share-status").textContent = "Sharing is unavailable because results couldn’t load.";
         field("message").textContent = "We couldn’t load your recent results. Please try again later.";
