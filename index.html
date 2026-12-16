@@ -68,7 +68,7 @@
       #stats div,#results div { padding:.7rem }
       #results dd { font-size:1.05rem }
     }
-    .notice,#review { background:#f1ebe1; border-left:4px solid #805e48; padding:1rem; margin:1rem 0 }
+    #review { background:#f1ebe1; border-left:4px solid #805e48; padding:1rem; margin:1rem 0 }
     #med-list.timeline { grid-template-columns:1fr; border-left:2px solid #8fa68e; padding-left:1.25rem; margin-left:.55rem }
     .timeline h3 { margin:.5rem 0 0; color:#405d47; font-size:1.55rem; position:relative }
     .timeline h3::before { content:""; position:absolute; left:-1.72rem; top:.68rem; width:.8rem; height:.8rem; border-radius:50%; background:#725641 }
@@ -79,18 +79,49 @@
     #preview,#copy { background:#725641; margin-right:.6rem }
     #share,#open-link { display:inline-block; margin-top:.75rem }
     #preview-items p { white-space:pre-line; border-bottom:1px solid #d8c8b8; padding-bottom:.6rem }
+    #filters { display:block; padding:1.1rem 1.25rem .25rem }
+    #filters label:first-child { grid-column:auto }
+    .primary-search,.extra { display:grid; gap:1rem; align-items:end; grid-template-columns:2fr 1fr auto }
+    .extra { grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); padding-bottom:.5rem }
+    #more { border:none; box-shadow:none; background:transparent; margin-top:.85rem; border-top:1px solid #c4d1c0; border-radius:0 }
+    #more summary { padding:.75rem 0; font-weight:bold }
+    #applied { font-weight:normal; color:#644730 }
+    #more[open] { padding-bottom:1rem }
+    #clear { background:transparent; border:1px solid #81634b; color:#61432d }
+    #clear:hover { background:#f7f1e9 }
+    #lookup { margin-top:.65rem }
+    .results-bar,#display-tools,#sort-wrap,.switch { display:flex; align-items:center; flex-wrap:wrap; gap:.85rem }
+    .results-bar { justify-content:space-between; margin:1.15rem 0 }
+    #med-status { margin:0; color:#4a433d }
+    #sort-wrap select { width:auto; margin:0 }
+    .switch { gap:0; border:1px solid #49634f; border-radius:.55rem; background:white }
+    .switch button { background:transparent; color:#304837; min-height:2.75rem; padding-inline:1rem; border-radius:.42rem }
+    .switch button[aria-pressed="true"] { background:#405d47; color:white; font-weight:bold }
+    #timeline-note { margin:0 0 1rem }
+    @media(max-width:43rem) {
+      .primary-search,.extra { grid-template-columns:1fr }
+      #display-tools { width:100%; justify-content:space-between }
+      #sort-wrap { flex:1 1 100% }
+      #sort-wrap select { flex:1 }
+    }
+    #more .extra { align-items:start }
+    .extra > div { min-width:0 }
+    #more .field-help { background:transparent; border:0; box-shadow:none; padding:0 }
+    #more .field-help summary { font-size:1rem; padding:.4rem 0; text-decoration:underline; font-weight:normal }
+    #more .field-help[open] { background:#faf8f4; padding:.6rem }
+    .record-title { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem 1rem; min-width:0 }
+    .sample-label { font-size:.93rem; color:#364b38; background:#f5f8ef; border:1px solid #91a48b; border-radius:2rem; padding:.18rem .7rem; white-space:nowrap }
+    #history h2 { margin-bottom:1rem }
+    #review .privacy { margin:1rem 0 0; color:#533e2e; font-size:1.05rem }
   </style>
   <script async src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 </head>
 <body>
   <main>
     <header>
-      <h1>My Medication Dashboard</h1>
+      <div class="record-title"><h1>My Medication Dashboard</h1><span class="sample-label">Synthetic Data</span></div>
       <a href="./" id="sign-out" hidden>Sign out</a>
     </header>
-    <aside class="notice"><strong>Synthetic data only · Educational demo</strong><br>
-      Records may be incomplete. A prescription doesn’t confirm use, and missing data doesn’t mean an event never happened.
-      Drug classes may be estimates. Do not use this dashboard for treatment decisions.</aside>
     <p id="status" role="status">Loading your record…</p>
     <section id="signed-out" hidden>
       <h2>Sign In to See Your Record</h2>
@@ -117,34 +148,54 @@
       </dl>
       <section id="history" aria-labelledby="med-title">
         <h2 id="med-title">Medication History</h2>
-        <p>These records show what was prescribed. They don’t confirm what you took. Select a medication to see details.</p>
         <div id="filters" hidden>
-          <label>Search Medications
-            <input type="search" id="search" placeholder="Medication Name" autocomplete="off">
-          </label>
-          <label>Prescription Status
-            <select id="filter"><option value="">All Statuses</option></select>
-          </label>
-          <label id="sort-wrap">Sort By<select id="sort">
-            <option value="">Newest First</option><option value="old">Oldest First</option>
-            <option value="name">Name A–Z</option><option value="class">Drug Class</option>
-          </select></label>
-          <label>Drug Class<select id="classes"></select></label>
-          <label>Prescriber<select id="doctor"></select></label>
-          <label>View<select id="view"><option value="">Cards</option><option value="timeline">Timeline</option></select></label>
-          <label>Prescription Year<select id="year"></select></label>
-          <label id="pharmacy-wrap" hidden>Requested Pharmacy<select id="pharmacy"></select></label>
-          <label id="locations-wrap" hidden>Fill Location<select id="locations"></select></label>
-          <button id="clear" type="button">Clear Filters</button>
+          <div class="primary-search">
+            <label>Search Medications<input type="search" id="search" placeholder="Enter a medication name" autocomplete="off"></label>
+            <label>Prescription Status<select id="filter"><option value="">All Statuses</option></select></label>
+            <button id="clear" type="button">Clear Filters</button>
+          </div>
+          <details id="more">
+            <summary>More Filters <span id="applied"></span></summary>
+            <div class="extra">
+              <label>Prescription Year<select id="year"></select></label>
+              <div>
+                <label>Drug Class<select id="classes"></select></label>
+                <details class="field-help">
+                  <summary>What is a drug class?</summary>
+                  <small>A drug class groups medicines that work in similar ways. For example, statins are a group of cholesterol medicines.</small>
+                  <small>This app estimates each class from the medication name. “Unclassified” means the app couldn’t identify the group.</small>
+                  <div id="class-tools" hidden>
+                    <small>RxClass sends drug codes to the National Library of Medicine. These codes can reveal your prescriptions.</small>
+                    <button type="button" id="lookup">Check Classes With RxClass</button>
+                    <small id="class-info" role="status"></small>
+                  </div>
+                </details>
+              </div>
+              <label>Prescriber<select id="doctor"></select></label>
+              <label id="pharmacy-wrap" hidden>Requested Pharmacy<select id="pharmacy"></select></label>
+              <div id="locations-wrap" hidden>
+                <label>Fill Location<select id="locations"></select></label>
+                <small>Where a pharmacy recorded filling your prescription.</small>
+              </div>
+            </div>
+            <small id="fill-info" role="status" hidden></small>
+          </details>
         </div>
-        <small id="timeline-note" hidden>Grouped by the date prescribed, newest first. These dates don’t indicate when a medication was taken or stopped.</small>
-        <p id="fill-info" class="muted" role="status"></p>
-        <div id="class-tools" hidden>
-          <small id="class-info" role="status">Drug classes are estimates based on medication names.</small>
-          <small>Optional lookup sends only numeric drug codes to the National Library of Medicine. These codes can reveal which medicines were prescribed.</small>
-          <button type="button" id="lookup">Check classes with RxClass</button>
+        <div class="results-bar">
+          <p id="med-status" role="status">Loading prescriptions…</p>
+          <div id="display-tools" hidden>
+            <label id="sort-wrap">Sort By<select id="sort">
+              <option value="">Newest First</option><option value="old">Oldest First</option>
+              <option value="name">Name A–Z</option><option value="class">Drug Class</option>
+            </select></label>
+            <div class="switch" role="group" aria-label="Medication view">
+              <input id="view" type="hidden" value="">
+              <button id="cards" type="button" aria-pressed="true">Cards</button>
+              <button id="timeline" type="button" aria-pressed="false">Timeline</button>
+            </div>
+          </div>
         </div>
-        <p id="med-status" role="status">Loading prescriptions…</p>
+        <small id="timeline-note" hidden>By prescription date, newest first.</small>
         <div id="med-list"></div>
       </section>
       <section>
@@ -159,8 +210,7 @@
       </section>
       <section aria-labelledby="share-title">
         <h2 id="share-title">Share My Health Record</h2>
-        <p>Prepare a summary for a visit without retyping your prescriptions. Choose records below.
-          Your dashboard filters do not limit sharing. Counts refer to FHIR records.</p>
+        <p>Choose what to share. Each group includes records hidden by your filters.</p>
         <fieldset id="choices" disabled>
           <legend>Include in My Summary</legend>
           <label><input type="checkbox" id="include-demographics" autocomplete="off">Name, gender and birth date</label>
@@ -169,15 +219,15 @@
           <label><input type="checkbox" id="include-other" autocomplete="off">Other prescriptions (paused, draft or unknown)<span id="count-other"></span></label>
           <label><input type="checkbox" id="include-results" autocomplete="off">Recent results<span id="count-results"></span></label>
         </fieldset>
-        <p><strong>Demo only.</strong> Creating a link uploads the encrypted selection to the public vaxx.link demo service.
-          Anyone with the link or QR code can read it. Changing your selection or signing out won’t revoke a previous link.</p>
         <button type="button" id="preview" disabled>Preview My Summary</button>
         <div id="review" hidden>
           <h3>Recipient Preview</h3>
           <div id="preview-items"></div>
           <details><summary>Review Exact FHIR Data</summary><pre id="file-preview" tabindex="0"></pre></details>
+          <p class="privacy" id="share-privacy"><strong>Before sharing</strong> · Creating a link sends your encrypted summary to vaxx.link.
+            Anyone with the link or QR code can read it, even after you sign out or change your selection.</p>
         </div>
-        <button id="share" type="button" hidden disabled>Create SMART Health Link</button>
+        <button id="share" aria-describedby="share-privacy" type="button" hidden disabled>Create SMART Health Link</button>
         <p id="share-status" role="status">Waiting for prescriptions and results…</p>
         <div id="shared" hidden>
           <div id="qr" role="img" aria-label="QR code for this SMART Health Link"></div>
@@ -542,7 +592,7 @@
         for (const row of prescriptions) row.locations = [];
         const cache = new Map();
         const pending = [];
-        let linked = 0;
+
         for (const fill of fills) {
           if (fill.resourceType !== "MedicationDispense" || fill.status !== "completed") continue;
           const subject = fill.subject?.reference?.split("/_history/")[0];
@@ -559,12 +609,12 @@
             const location = await lookup;
             if (location === missing) continue;
             if (!record.locations.includes(location)) record.locations.push(location);
-            linked++;
+
         }
-        field("fill-info").textContent = linked ? "Fill locations come from linked, completed dispensing records." :
-          "No linked fill locations were recorded. A requested pharmacy doesn’t confirm a fill.";
+        field("fill-info").hidden = true;
       } catch {
-        field("fill-info").textContent = "Fill locations are unavailable. Your prescription history is still shown.";
+        field("fill-info").hidden = false;
+        field("fill-info").textContent = "Fill Location is unavailable because the app couldn’t load pharmacy records. You can still search your prescriptions.";
         for (const row of prescriptions) row.locations = ["Unavailable"];
       }
       for (const row of prescriptions) if (!row.locations.length) row.locations.push(missing);
@@ -637,6 +687,13 @@
       }
       rows.sort(compareRows);
       const timeline = field("view").value === "timeline";
+      field("cards").setAttribute("aria-pressed", String(!timeline));
+      field("timeline").setAttribute("aria-pressed", String(timeline));
+      const selected = [];
+      for (const key of ["year","classes","doctor","pharmacy","locations"]) {
+        if (field(key).value) selected.push(field(key).value);
+      }
+      field("applied").textContent = selected.length ? " · " + selected.join(" · ") : "";
       list.className = timeline ? "timeline" : "";
       field("sort-wrap").hidden = timeline;
       field("timeline-note").hidden = !timeline;
@@ -650,6 +707,12 @@
       }
       field("med-status").textContent = rows.length ? "Showing " + rows.length + " of " + prescriptions.length + " prescription records" :
         "No matches. Clear filters to see all prescriptions.";
+    }
+
+    // Change how the same filtered prescriptions appear without requesting new data.
+    function chooseView(event) {
+      field("view").value = event.currentTarget.id === "timeline" ? "timeline" : "";
+      renderPrescriptions();
     }
 
     // Reset the local search and sorting controls so the complete history returns newest first.
@@ -732,7 +795,9 @@
         }
         for (const row of prescriptions) if (row.rx) field("class-tools").hidden = false;
         field("lookup").addEventListener("click", lookupClasses);
-        field("view").addEventListener("change", renderPrescriptions);
+        field("display-tools").hidden = false;
+        field("cards").addEventListener("click", chooseView);
+        field("timeline").addEventListener("click", chooseView);
         field("clear").addEventListener("click", clearFilters);
         for (const key of ["classes","doctor","pharmacy","locations","year","sort"]) field(key).addEventListener("change", renderPrescriptions);
         for (const [status, label] of Object.entries(statuses)) {
@@ -743,7 +808,7 @@
         field("filters").hidden = false;
         renderPrescriptions();
         field("locations").disabled = true;
-        field("fill-info").textContent = "Checking fill locations…";
+
         loadFills(client, id);
       } catch {
         field("med-status").textContent = "We couldn’t load your prescriptions. Please sign in again or try later.";
