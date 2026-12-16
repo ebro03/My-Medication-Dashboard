@@ -35,6 +35,18 @@ This application is preconfigured to use the SMART Health IT R4 sandbox through 
 
 These URLs assume a project site with the default domain. A repository named `<owner>.github.io` publishes at `https://<owner>.github.io/`, with the file paths directly under that root. [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
+## Requirement 1: Working App and Clear Purpose 
+
+## Requirement 2: FHIR Data Retrieval and Use
+
+## Requirement 3: Smart Workflow and Settings 
+
 ## Patient sign-in
 
 `launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The scope includes `patient/Patient.read` plus the summary resources (AllergyIntolerance, Condition, MedicationRequest, Immunization, Observation). The sandbox does not implement `Patient/$summary`, so `index.html` assembles the [International Patient Summary](https://hl7.org/fhir/uv/ips/) in the browser. **Create health link** encrypts that document and hosts it on the public [SHL demo API](https://api.vaxx.link), then builds a [SMART Health Link](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html) you can scan in the [viewer](https://viewer.tcpdev.org/). [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html)
+
+## Requirement 4: Accurate and Understandable Information 
+
+## Requirement 5: Responsible Development 
+
+## Requirement 6: Kill the Clipboard
