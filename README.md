@@ -14,17 +14,17 @@ A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in agains
 
 ## Launch and Sign-In Instructions 
 This application is preconfigured to use the SMART Health IT R4 sandbox through a patient standalone launch. No additional configuration is required. 
-1. Open [My Medication Dashboard] (https://ebro03.github.io/My-Medication-Dashboard/). 
+1. Open [My Medication Dashboard](https://ebro03.github.io/My-Medication-Dashboard/). 
 2. Click **Sign in**.
-3. Select a synthetic patient from the SMART Health IT R4 sandbox.
-4. Complete the authorization process if prompted.
+3. Select a synthetic patient from the SMART Health IT R4 sandbox and click **Login**.
+4. Review the requested permissions and click **Approve** if prompted.
 5. After successful sign-in, the application will display the selected patient's medication dashboard. 
 
 ## Publish and verify
 
 1. Put these files, including `.nojekyll`, at the root of a GitHub project repository and push them to `main`.
 2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
-3. After deployment, open `launch.html` and sign in as a patient. The app opens `index.html` and shows the summary sections. **Create health link** encrypts the summary, hosts it on the public [SHL demo API](https://api.vaxx.link), and shows a QR code you can scan right away.
+3. After deployment, open `launch.html` and sign in as a patient. The app opens `index.html` and displays My Medication Dashboard. Patients can review their medication history, allergies, medical problems, and recent results. Under Share My Health Record, patients can select information to share, preview their summary, and create a SMART Health Link and QR code.
 
 | Page | Default GitHub Pages URL |
 | --- | --- |
@@ -53,7 +53,7 @@ My application retrieves synthetic patient data from the SMART Health IT R4 sand
 | Practitioner | Prescriber's name | Displays the prescriber's name on medication cards and allows patients to filter prescriptions by prescriber | 
 | PractitionerRole | Reference to the associated practitioner | Helps identify the prescriber and display their name when the prescription references a practitioner role | 
 | Organization | Requested pharmacy name | Displays the requested pharmacy on medication cards and allows patients to filter prescriptions by pharmacy when available | 
-| Locations | Dispensing location name and address | Displays the recorded fill location on medication cards and allows patients to filter prescriptions by fill location when available | 
+| Location | Dispensing location name and address | Displays the recorded fill location on medication cards and allows patients to filter prescriptions by fill location when available | 
 
 ### FHIR Resource Relationships
 FHIR resources are connected through references. For example, my application uses the `requester` reference in `MedicationRequest` to retrieve the prescriber's name and matches completed `MedicationDispense` records to the original prescription through the `authorizingPrescription` field. The `location` field in `MedicationDispense` identifies where the medication was filled when that information is available.
@@ -61,7 +61,10 @@ FHIR resources are connected through references. For example, my application use
 ### FHIR Data Retrieval Functions 
 The functions responsible for retrieving FHIR data are located in `index.html`. The `start()` function retrieves the patient's information, `loadPrescriptions()` retrieves their prescription history, and `loadFills()` retrieves completed dispensing records. The `loadResults()` function retrieves specific health measurements and laboratory results using standardized LOINC codes, while `loadClinical()` retrieves documented allergies, intolerances, and medical conditions.
 
-## Requirement 3: Smart Workflow and Settings 
+## Requirement 3: SMART Workflow and Settings 
+
+My application uses the SMART on FHIR JavaScript client library (`fhirclient` version 3.0.1) provided in the original starter application to manage authorization and retrieve patient information from the FHIR server.
+
 ### Launch Type 
 My application uses a patient standalone launch. The patient opens the app through GitHub Pages and clicks Sign in. The SMART Health IT R4 sandbox server is preconfigured in `launch.html`, and the patient context is provided through SMART authorization after the user selects a synthetic patient.
 
@@ -78,8 +81,8 @@ I added five scopes to support medication dispensing history, prescriber identif
 
 | Scope | Purpose | 
 | --- | --- |
-|  `launch/patient` | Requests the selected patient's ID during authorization so my application knows which patient's information to retrieve| 
-| `openid` | Requests authentication through OpenID Connect to verify the identity of the person signing in | 
+|  `launch/patient` | Requests the selected patient's ID during authorization so my application knows which patient's information to retrieve. | 
+| `openid` | Requests authentication through OpenID Connect to verify the identity of the person signing in. | 
 | `fhirUser` | Requests a reference to the FHIR resource representing the person signed in. |
 | `patient/Patient.read` | Requests access to patient demographics to display the patient's name, gender, date of birth, and calculated age. |
 | `patient/AllergyIntolerance.read` | Requests access to documented allergies, intolerances, and reactions for medication review. |
@@ -100,10 +103,6 @@ The `FHIR.oauth2.authorize()` function in `launch.html` uses the FHIR server bas
 
 ### Completing Authorization
 After signing in, the patient's browser is redirected to `index.html` with an authorization code. `FHIR.oauth2.ready()` exchanges the code for an access token and returns an authorized FHIR client. My application uses `client.patient.read()` to retrieve the patient's information.
-
-## Patient sign-in
-
-`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The scope includes `patient/Patient.read` plus the summary resources (AllergyIntolerance, Condition, MedicationRequest, Immunization, Observation). The sandbox does not implement `Patient/$summary`, so `index.html` assembles the [International Patient Summary](https://hl7.org/fhir/uv/ips/) in the browser. **Create health link** encrypts that document and hosts it on the public [SHL demo API](https://api.vaxx.link), then builds a [SMART Health Link](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html) you can scan in the [viewer](https://viewer.tcpdev.org/). [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html)
 
 ## Requirement 4: Accurate and Understandable Information 
 ### Information Presentation 
