@@ -98,6 +98,8 @@ I added five scopes to support medication dispensing history, prescriber identif
 ### Redirect URI 
 The redirect URI is configured in `launch.html` and directs the patient's browser back to `index.html` after authorization. This URL must match the registered URI to prevent authorization codes from being sent to an unauthorized website.
 
+The full redirect URI for my deployed application is `https://ebro03.github.io/My-Medication-Dashboard/index.html`.
+
 ### Starting Authorization
 The `FHIR.oauth2.authorize()` function in `launch.html` uses the FHIR server base URL, client ID, scopes, and redirect URI to start the authorization process and direct the patient's browser to the SMART Health IT sandbox to sign in.
 
