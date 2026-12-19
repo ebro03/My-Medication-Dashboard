@@ -128,6 +128,23 @@
     .answer-box { display:block; background:#e8eee4; padding:1rem; border-radius:0 0 .7rem .7rem }
     .answer-label { color:#3c573e; font-weight:bold }
     @media(max-width:46rem) { #overview { grid-template-columns:minmax(0,1fr) } }
+    #identity dl { grid-template-columns:1.6fr 1fr 1.2fr .85fr 1fr 1fr }
+    #clinical { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1.25rem }
+    #clinical section { margin:0; min-width:0; padding:1.2rem; border-top:4px solid #8fa68e }
+    #clinical section:first-child { border-top-color:#8b6f5c }
+    #clinical h2 { font-size:1.5rem }
+    #clinical ul { margin:0; padding:0; list-style:none }
+    #clinical li { padding:.7rem 0 }
+    #clinical li+li { border-top:1px solid #e5ded4 }
+    #clinical small { margin-top:.12rem }
+    #clinical details { border:0; box-shadow:none }
+    #clinical summary { padding:.5rem 0; text-decoration:underline }
+    #results { grid-template-columns:repeat(5,minmax(0,1fr)) }
+    @media(max-width:65rem) { #identity dl,#results { grid-template-columns:repeat(3,minmax(0,1fr)) } }
+    @media(max-width:44rem) {
+      #clinical { grid-template-columns:1fr }
+      #identity dl,#results { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    }
   </style>
   <script async src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 </head>
@@ -153,8 +170,22 @@
           <div><dt>Gender</dt><dd id="gender"></dd></div>
           <div><dt>Birth date</dt><dd id="birth"></dd></div>
           <div><dt>Age</dt><dd id="age"></dd></div>
+          <div><dt>Latest Height</dt><dd id="top-height">Loading…</dd></div>
+          <div><dt>Latest Weight</dt><dd id="top-weight">Loading…</dd></div>
         </dl>
       </section>
+      <div id="clinical">
+        <section aria-labelledby="allergy-title">
+          <h2 id="allergy-title">Allergies and Intolerances</h2>
+          <p id="allergy-message" role="status">Loading allergy records…</p>
+          <div id="allergy-items"></div>
+        </section>
+        <section aria-labelledby="problem-title">
+          <h2 id="problem-title">Recorded Medical Problems</h2>
+          <p id="problem-message" role="status">Loading medical problems…</p>
+          <div id="problem-items"></div>
+        </section>
+      </div>
       <dl id="stats" aria-label="All prescription records">
         <div><dt>Active Prescriptions</dt><dd id="active-count">—</dd></div>
         <div><dt>Past Prescriptions</dt><dd id="past-count">—</dd></div>
@@ -239,6 +270,7 @@
         <p id="message" role="status">Loading results…</p>
         <dl id="results" hidden>
           <div><dt>Height</dt><dd id="height"></dd></div>
+          <div><dt>Weight</dt><dd id="weight"></dd></div>
           <div><dt>Blood pressure</dt><dd id="pressure"></dd></div>
           <div><dt>HDL</dt><dd id="hdl"></dd></div>
           <div><dt>LDL</dt><dd id="ldl"></dd></div>
@@ -246,14 +278,16 @@
       </section>
       <section aria-labelledby="share-title">
         <h2 id="share-title">Share My Health Record</h2>
-        <p>Each group includes prescriptions hidden by filters. Your review answers stay private.</p>
+        <p>Each selection includes all records in that group, even those hidden by filters or collapsed sections. Your review answers stay private.</p>
         <fieldset id="choices" disabled>
           <legend>Include in My Summary</legend>
           <label><input type="checkbox" id="include-demographics" autocomplete="off">Name, gender and birth date</label>
+          <label><input type="checkbox" id="include-allergy" autocomplete="off">Allergies and Intolerances<span id="count-allergy"></span></label>
+          <label><input type="checkbox" id="include-problem" autocomplete="off">Recorded Medical Problems<span id="count-problem"></span></label>
           <label><input type="checkbox" id="include-active" autocomplete="off">Active prescriptions<span id="count-active"></span></label>
           <label><input type="checkbox" id="include-past" autocomplete="off">Past prescriptions (completed, stopped or cancelled)<span id="count-past"></span></label>
           <label><input type="checkbox" id="include-other" autocomplete="off">Other prescriptions (paused, draft or unknown)<span id="count-other"></span></label>
-          <label><input type="checkbox" id="include-results" autocomplete="off">Recent results<span id="count-results"></span></label>
+          <label><input type="checkbox" id="include-results" autocomplete="off">Recent results, including height and weight when available<span id="count-results"></span></label>
         </fieldset>
         <button type="button" id="preview" disabled>Preview My Summary</button>
         <div id="review" hidden>
@@ -276,7 +310,7 @@
     </div>
   </main>
   <script>
-    const codes = ["8302-2", "85354-9", "8480-6", "8462-4", "2085-9", "13457-7"];
+    const codes = ["8302-2", "85354-9", "8480-6", "8462-4", "2085-9", "13457-7", "29463-7"];
     const missing = "Not recorded";
 
     // Find a labeled spot on this page by its id. No FHIR request is needed.
@@ -383,7 +417,97 @@
       show("pressure", panel || systolic, (top.number + "/" + bottom.number + " " + (top.unit || bottom.unit)).trim());
     }
 
-    // Request every page of these six LOINC codes for the authorized patient.
+    // Read the status code or display text without assuming that an unmarked problem is active.
+    function statusCode(concept) {
+      return (concept?.coding?.[0]?.code || conceptLabel(concept) || "").toLowerCase();
+    }
+
+    // Show active records first, then the newest recorded entries within each group.
+    function clinicalOrder(a, b) {
+      const priority = ["active", "recurrence", "relapse"];
+      const first = priority.includes(statusCode(a.clinicalStatus));
+      const second = priority.includes(statusCode(b.clinicalStatus));
+      return Number(second) - Number(first) || (b.recordedDate || "").localeCompare(a.recordedDate || "");
+    }
+
+    // Display the recorded substance or problem, its status, and any documented reactions.
+    function clinicalRow(list, item, allergy, tag = "li") {
+      const row = addText(list, tag, "");
+      addText(row, "strong", conceptLabel(item.code) || (allergy ? "Substance not specified" : "Problem not specified"));
+      const status = statusCode(item.clinicalStatus);
+      const verification = statusCode(item.verificationStatus);
+      const meta = [status ? status.charAt(0).toUpperCase() + status.slice(1) : "Status not recorded"];
+      if (verification) meta.push(verification);
+      if (allergy && item.type) meta.push(item.type);
+      if (item.recordedDate) meta.push("Recorded " + displayDate(item.recordedDate));
+      addText(row, "small", meta.join(" · "));
+      if (!allergy) return;
+      for (const reaction of item.reaction || []) {
+        const findings = [];
+        for (const symptom of reaction.manifestation || []) {
+          const label = conceptLabel(symptom);
+          if (label) findings.push(label);
+        }
+        const description = findings.join(", ") || reaction.description;
+        if (description || reaction.severity) {
+          addText(row, "small", "Reaction: " + (description || "Not specified") +
+            (reaction.severity ? " (" + reaction.severity + ")" : ""));
+        }
+      }
+    }
+
+    // Read all AllergyIntolerance or Condition pages for the authorized patient only.
+    // Each panel can fail independently. An empty search does not rule out allergies or disease.
+    async function loadClinical(client, type, key) {
+      const allergy = type === "AllergyIntolerance";
+      const message = field(key + "-message");
+      const label = allergy ? "allergy or intolerance" : "medical problem";
+      try {
+        const id = client.patient.id;
+        if (!id) throw new Error();
+        const query = new URLSearchParams({ patient: id });
+        const items = await client.request(type + "?" + query, { flat: true, pageLimit: 0 });
+        const rows = [];
+        for (const item of items) {
+          if (item.resourceType !== type) continue;
+          const ref = (allergy ? item.patient : item.subject)?.reference?.split("/_history/")[0];
+          if (ref && !("/" + ref).endsWith("/Patient/" + id)) continue;
+          if (["refuted", "entered-in-error", "entered in error"].includes(statusCode(item.verificationStatus))) continue;
+          rows.push(item);
+        }
+        if (!rows.length) {
+          message.textContent = "No " + label + " records were returned for this patient.";
+          return;
+        }
+        rows.sort(clinicalOrder);
+        clinicalRecords[key] = rows;
+        const panel = field(key + "-items");
+        const list = addText(panel,"ul","");
+        for (const item of rows.slice(0,3)) clinicalRow(list,item,allergy);
+        if (rows.length > 3) {
+          const more = addText(panel,"details","");
+          addText(more,"summary","Additional records (" + (rows.length-3) + ")");
+          const rest = addText(more,"ul","");
+          for (const item of rows.slice(3)) clinicalRow(rest,item,allergy);
+        }
+        message.hidden = true;
+      } catch {
+        clinicalRecords[key] = null;
+        message.textContent = "We couldn’t load " + label + " records. Please try again later.";
+      }
+    }
+
+    // Repeat the latest measurements beside age, with the recorded unit and date visible during review.
+    function showMeasurements(items) {
+      for (const [key, code] of [["top-height","8302-2"],["top-weight","29463-7"]]) {
+        const item = newest(items,code);
+        const q = quantity(item);
+        show(key,item,q ? q.number + " " + (q.unit || "(unit not recorded)") : missing);
+        if (q && !dateOf(item)) addText(field(key),"small","Date not recorded");
+      }
+    }
+
+    // Request every page of these seven LOINC codes for the authorized patient.
     // The SMART library flattens Bundle entries into Observations for the four rows.
     async function loadResults(client) {
       const id = client.patient.id;
@@ -402,14 +526,15 @@
           }
         }
       }
+      showMeasurements(items);
       if (!items.length) {
         field("message").textContent = "This sandbox patient has no matching observations.";
         return;
       }
-      for (const [row, code] of [["height", "8302-2"], ["hdl", "2085-9"], ["ldl", "13457-7"]]) {
+      for (const [row, code] of [["height", "8302-2"], ["weight","29463-7"], ["hdl", "2085-9"], ["ldl", "13457-7"]]) {
         const item = newest(items, code);
         const q = quantity(item);
-        show(row, item, q && (q.number + " " + q.unit).trim());
+        show(row, item, q && (q.number + " " + (q.unit || "(unit not recorded)")));
       }
       pressure(items);
       recent = shareableResults(items);
@@ -1031,7 +1156,7 @@
     // Select only the observations behind the visible rows, including paired pressure readings.
     function shareableResults(items) {
       const selected = new Set();
-      for (const code of ["8302-2", "2085-9", "13457-7"]) {
+      for (const code of ["8302-2", "2085-9", "13457-7", "29463-7"]) {
         const item = newest(items, code);
         if (quantity(item)) selected.add(item);
       }
@@ -1065,7 +1190,8 @@
     }
 
     let reviewed = null;
-    const shareGroups = ["demographics","active","past","other","results"];
+    const clinicalRecords = { allergy: [], problem: [] };
+    const shareGroups = ["demographics","allergy","problem","active","past","other","results"];
 
     // Group prescription status without assuming that a draft or paused order is a past medication.
     function groupOf(order) {
@@ -1089,14 +1215,14 @@
 
     // Count the records available for sharing. No data leaves the browser during selection.
     function prepareSharing() {
-      const counts = { active:0, past:0, other:0, results:recent.length };
+      const counts = { allergy:clinicalRecords.allergy?.length, problem:clinicalRecords.problem?.length, active:0, past:0, other:0, results:recent.length };
       for (const row of prescriptions) counts[groupOf(row.order)]++;
       for (const key of shareGroups) {
         const input = field("include-" + key);
         if (key !== "demographics") {
           input.disabled = !counts[key];
           input.checked = false;
-          field("count-" + key).textContent = " (" + counts[key] + ")";
+          field("count-" + key).textContent = counts[key] == null ? " (unavailable)" : " (" + counts[key] + ")";
         }
         input.addEventListener("change", resetPreview);
       }
@@ -1117,17 +1243,22 @@
       resetPreview();
       const bundle = summaryBundle();
       if (bundle.entry.length <= 2) {
-        field("share-status").textContent = "Choose at least one prescription group or recent results.";
+        field("share-status").textContent = "Select at least one health record group in addition to any personal details.";
         return;
       }
       const panel = field("preview-items");
       panel.replaceChildren();
-      const labels = ["Height","Blood pressure","Systolic","Diastolic","HDL","LDL"];
+      const labels = ["Height","Blood pressure","Systolic","Diastolic","HDL","LDL","Weight"];
       for (const entry of bundle.entry) {
         const r = entry.resource;
         if (r.resourceType === "Patient") {
           addText(panel, "p", r.name ? [patientName(r),r.gender,r.birthDate].filter(Boolean).join(" · ") :
             "Name, gender and birth date omitted. Other details may still identify you.");
+        } else if (r.resourceType === "AllergyIntolerance" || r.resourceType === "Condition") {
+          const allergy = r.resourceType === "AllergyIntolerance";
+          const line = addText(panel, "p", "");
+          addText(line, "small", allergy ? "Allergy or intolerance" : "Medical problem");
+          clinicalRow(line, r, allergy, "span");
         } else if (r.resourceType === "MedicationRequest") {
           addText(panel,"p",[drugName(r),statuses[r.status] || r.status,r.authoredOn,
             r.requester?.display,r.dosageInstruction?.[0]?.text].filter(Boolean).join(" · "));
@@ -1149,12 +1280,49 @@
 
     field("preview").addEventListener("click", previewSelection);
 
+    // Copy only clinical labels and codes. Omit original IDs, extensions and unrelated notes.
+    function sharedConcept(concept) {
+      if (!concept) return undefined;
+      const coding = [];
+      for (const { system, code, display } of concept.coding || []) coding.push({ system, code, display });
+      return { text: concept.text, coding: coding.length ? coding : undefined };
+    }
+
+    // Include selected conditions or allergies with their recorded statuses and reactions.
+    // Each entry points only to the new patient reference in this preview.
+    function selectedClinical(key, subject) {
+      const entries = [];
+      if (!field("include-" + key).checked) return entries;
+      for (const item of clinicalRecords[key] || []) {
+        const copy = { resourceType: item.resourceType, code: sharedConcept(item.code),
+          clinicalStatus: sharedConcept(item.clinicalStatus), verificationStatus: sharedConcept(item.verificationStatus),
+          recordedDate: item.recordedDate };
+        if (key === "allergy") {
+          copy.patient = subject;
+          copy.type = item.type;
+          const reactions = [];
+          for (const event of item.reaction || []) {
+            const manifestation = (event.manifestation || []).map(sharedConcept);
+            if (!manifestation.length && event.description) manifestation.push({ text: event.description });
+            if (manifestation.length) reactions.push({ manifestation, severity:event.severity, substance:sharedConcept(event.substance) });
+          }
+          if (reactions.length) copy.reaction = reactions;
+        } else {
+          copy.subject = subject;
+        }
+        entries.push(bundleEntry(copy));
+      }
+      return entries;
+    }
+
     // Build the local document from the selected groups only, with a fresh subject for each preview.
     // Leave out the original patient ID, address, contact information and unrelated clinical notes.
     function summaryBundle() {
       const patient = bundleEntry(field("include-demographics").checked ? { resourceType: "Patient", name: [{ text: patientName(identity) }],
         birthDate: identity.birthDate, gender: identity.gender } : { resourceType:"Patient" });
       const subject = { reference: patient.fullUrl };
+      const allergies = selectedClinical("allergy", subject);
+      const problems = selectedClinical("problem", subject);
       const meds = [], results = [];
       for (const { order, name, doctor } of prescriptions) {
         if (!field("include-" + groupOf(order)).checked) continue;
@@ -1182,13 +1350,15 @@
       const timestamp = new Date().toISOString();
       const documentEntry = bundleEntry({ resourceType: "Composition", status: "final",
         type: { coding: [{ system: "http://loinc.org", code: "60591-5" }] },
-        title: "Prescription history and recent results", date: timestamp, subject,
+        title: "Selected health summary", date: timestamp, subject,
         author: [{ display: "My Medication Dashboard" }],
-        section: [meds.length && summarySection("Prescription history", "10160-0", meds),
+        section: [allergies.length && summarySection("Allergies and intolerances", "48765-2", allergies),
+          problems.length && summarySection("Medical problems", "11450-4", problems),
+          meds.length && summarySection("Prescription history", "10160-0", meds),
           results.length && summarySection("Recent results", "30954-2", results)].filter(Boolean) });
       return { resourceType: "Bundle", type: "document", timestamp,
         identifier: { system: "urn:ietf:rfc:3986", value: "urn:uuid:" + crypto.randomUUID() },
-        entry: [documentEntry, patient, ...meds, ...results] };
+        entry: [documentEntry, patient, ...allergies, ...problems, ...meds, ...results] };
     }
 
     // Encode bytes for the encrypted file and QR link without sending them to a conversion service.
@@ -1239,7 +1409,7 @@
           "Content-Type": "application/fhir+json", Authorization: "Bearer " + link.managementToken
         }, body: encrypted });
         if (!upload.ok) throw new Error();
-        const payload = { url, key: base64url(secret), label: "Prescription history and recent results" };
+        const payload = { url, key: base64url(secret), label: "Selected health summary" };
         const viewer = "https://viewer.tcpdev.org/shlink.html#shlink:/" +
           base64url(new TextEncoder().encode(JSON.stringify(payload)));
         field("open-link").href = viewer;
@@ -1311,12 +1481,15 @@
         return;
       }
       try {
-        await Promise.all([loadPrescriptions(client), loadResults(client)]);
+        await Promise.all([loadPrescriptions(client), loadResults(client),
+          loadClinical(client, "AllergyIntolerance", "allergy"), loadClinical(client, "Condition", "problem")]);
         if (historyLoaded) prepareSharing();
         field("share").disabled = true;
         field("share-status").textContent = historyLoaded ? "Choose records to preview." : "Sharing is unavailable because prescriptions couldn’t load.";
       } catch {
         field("share-status").textContent = "Sharing is unavailable because results couldn’t load.";
+        field("top-height").textContent = "Unavailable";
+        field("top-weight").textContent = "Unavailable";
         field("message").textContent = "We couldn’t load your recent results. Please try again later.";
       }
     }
