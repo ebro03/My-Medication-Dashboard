@@ -773,9 +773,9 @@
       const groups = {
         "ACE inhibitors": "lisinopril enalapril benazepril ramipril captopril",
         "Beta blockers": "metoprolol atenolol carvedilol propranolol bisoprolol",
-        "Adrenergic agonists": "epinephrine",
-        "Antiarrhythmics": "amiodarone",
-        "Antimuscarinics": "atropine",
+        "Adrenergic agonists": "epinephrine", "Thrombolytics": "alteplase",
+        "Antiarrhythmics": "amiodarone", "Cardiac glycosides": "digoxin",
+        "Antimuscarinics": "atropine", "Acetylcholinesterase inhibitors": "galantamine",
         "Statins": "atorvastatin simvastatin rosuvastatin pravastatin lovastatin",
         "Biguanides": "metformin", "Sulfonylureas": "glipizide glyburide glimepiride",
         "Penicillins": "amoxicillin penicillin ampicillin", "Macrolides": "azithromycin clarithromycin erythromycin",
@@ -787,14 +787,14 @@
         "Thiazide diuretics": "hydrochlorothiazide", "Loop diuretics": "furosemide torsemide",
         "Antihistamines": "hydroxyzine cetirizine loratadine diphenhydramine", "Insulins": "insulin",
         "Thyroid hormones": "levothyroxine", "Corticosteroids": "prednisone prednisolone dexamethasone fluticasone",
-        "Opioids": "fentanyl oxycodone hydrocodone morphine tramadol codeine", "Bronchodilators": "albuterol salbutamol salmeterol"
+        "Opioids": "fentanyl oxycodone hydrocodone morphine tramadol codeine meperidine", "Bronchodilators": "albuterol salbutamol salmeterol",
+        "Antiplatelets": "clopidogrel", "Anticoagulants": "warfarin", "Bisphosphonates": "alendronic alendronate"
       };
       const words = new Set(name.toLowerCase().split(/[^a-z]+/));
+      if (words.has("fab") || words.has("digifab")) words.delete("digoxin"); // Exclude digoxin immune Fab.
       const labels = [];
       for (const [label, names] of Object.entries(groups)) {
-        for (const word of names.split(" ")) {
-          if (words.has(word)) { labels.push(label); break; }
-        }
+        if (names.split(" ").some(word => words.has(word))) labels.push(label);
       }
       return labels.length ? labels : ["Unclassified"];
     }
