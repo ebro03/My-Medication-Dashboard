@@ -577,14 +577,14 @@
     function conceptLabel(concept) {
       if (concept?.text?.trim()) return concept.text.trim();
       for (const coding of concept?.coding || []) {
-        if (coding.display) return coding.display;
+        if (coding?.display?.trim()) return coding.display.trim();
       }
       return "";
     }
 
     // Use the prescription's own medication fields or embedded Medication. No extra reads are made.
     function drugName(order) {
-      const direct = conceptLabel(order.medicationCodeableConcept) || order.medicationReference?.display;
+      const direct = conceptLabel(order.medicationCodeableConcept) || order.medicationReference?.display?.trim();
       if (direct) return direct;
       const reference = order.medicationReference?.reference;
       for (const entry of order.contained || []) {
@@ -1097,6 +1097,35 @@
       } catch { /* Keep the plain-language fallback if the server blocks practitioner reads. */ }
     }
 
+    // Follow a prescription's medicationReference only on the authorized FHIR server.
+    // Read Medication.code for the name and RxNorm code. A missing or blocked record
+    // leaves the original card in place. Repeated orders share the same request.
+    async function setMedication(row, client, cache) {
+      const reference = row.order.medicationReference?.reference;
+      if (row.order.medicationCodeableConcept || typeof reference !== "string" || reference.startsWith("#")) return;
+      const base = client.state?.serverUrl?.replace(/\/+$/, "");
+      const path = base && reference.startsWith(base + "/") ? reference.slice(base.length + 1) : reference;
+      const match = /^Medication\/([A-Za-z0-9.-]{1,64})(?:\/_history\/([A-Za-z0-9.-]{1,64}))?$/.exec(path);
+      if (!match || match[0] !== path || [match[1], match[2]].some(part => part === "." || part === "..")) return;
+      try {
+        if (!cache.has(path)) {
+          cache.set(path, client.request({ url: path, signal: AbortSignal.timeout(6000), redirect: "error" }));
+        }
+        const medication = await cache.get(path);
+        if (medication?.resourceType !== "Medication" || medication.id !== match[1] || !medication.code) return;
+        if (match[2] && medication.meta?.versionId && medication.meta.versionId !== match[2]) return;
+
+        // Reuse the same name and class rules as an inline prescription, without changing the FHIR record.
+        const info = { medicationCodeableConcept: medication.code };
+        const name = row.name === "Medication name unavailable" ? drugName(info) : row.name;
+        const classes = row.classes.includes("Unclassified") ? classifyOrder(info, name) : row.classes;
+        const rx = rxCode(info);
+        row.name = name;
+        row.classes = classes;
+        row.rx = rx;
+      } catch { /* Keep the prescription even if this optional read fails or times out. */ }
+    }
+
     // Request all MedicationRequest pages for this patient only. Keep repeat prescriptions as separate records.
     async function loadPrescriptions(client) {
       try {
@@ -1119,7 +1148,9 @@
         }
         const cache = new Map();
         const lookups = [];
-        for (const row of prescriptions) lookups.push(setDoctor(row, client, cache), setPharmacy(row, client, cache));
+        for (const row of prescriptions) {
+          lookups.push(setMedication(row, client, cache), setDoctor(row, client, cache), setPharmacy(row, client, cache));
+        }
         await Promise.all(lookups);
         historyLoaded = true;
         refreshOptions();
