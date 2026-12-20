@@ -46,6 +46,7 @@ My application retrieves synthetic patient data from the SMART Health IT R4 sand
 | --- | --- | --- | 
 | Patient | Patient name, gender, and date of birth | Displays patient demographics and calculates age using the date of birth |
 | MedicationRequest | Medication name, prescription status, date prescribed, prescriber, dosage instructions, and refill information | Displays current and past prescriptions and allows patients to search, filter, sort, and review their medications in card or timeline view | 
+| Medication | Medication name and RxNorm code, when available | 
 | MedicationDispense | Dispensing status, original prescription reference, and fill location | Matches completed dispensing records to the corresponding prescription and allows patients to filter by fill location when available | 
 | Observation | Height, weight, blood pressure, HDL, and LDL cholesterol | Displays the most recent results along with the units of measurement and date recorded when available | 
 | AllergyIntolerance | Documented allergies, intolerances, clinical status, reactions, and severity | Displays the patient's allergies and intolerances along with their recorded reactions and severity when available | 
@@ -56,10 +57,10 @@ My application retrieves synthetic patient data from the SMART Health IT R4 sand
 | Location | Dispensing location name and address | Displays the recorded fill location on medication cards and allows patients to filter prescriptions by fill location when available | 
 
 ### FHIR Resource Relationships
-FHIR resources are connected through references. For example, my application uses the `requester` reference in `MedicationRequest` to retrieve the prescriber's name and matches completed `MedicationDispense` records to the original prescription through the `authorizingPrescription` field. The `location` field in `MedicationDispense` identifies where the medication was filled when that information is available.
+FHIR resources are connected through references. For example, my application uses the `requester` reference in `MedicationRequest` to retrieve the prescriber's name and matches completed `MedicationDispense` records to the original prescription through the `authorizingPrescription` field. The `location` field in `MedicationDispense` identifies where the medication was filled when that information is available. When a prescription links to a separate `Medication` record, my application uses the `medicationReference` field in `MedicationRequest` to look up the medication name and RxNorm code. 
 
 ### FHIR Data Retrieval Functions 
-The functions responsible for retrieving FHIR data are located in `index.html`. The `start()` function retrieves the patient's information, `loadPrescriptions()` retrieves their prescription history, and `loadFills()` retrieves completed dispensing records. The `loadResults()` function retrieves specific health measurements and laboratory results using standardized LOINC codes, while `loadClinical()` retrieves documented allergies, intolerances, and medical conditions.
+The functions responsible for retrieving FHIR data are located in `index.html`. The `start()` function retrieves the patient's information, `loadPrescriptions()` retrieves their prescription history, and `loadFills()` retrieves completed dispensing records. The `loadResults()` function retrieves specific health measurements and laboratory results using standardized LOINC codes, while `loadClinical()` retrieves documented allergies, intolerances, and medical conditions. The `setMedication()` function reads the linked medication's `code` field. If several prescriptions reference the same record, my application only requests it once while loading the dashboard. 
 
 ## Requirement 3: SMART Workflow and Settings 
 
@@ -77,7 +78,7 @@ The client ID `my_web_app` identifies my application to the authorization server
 ### Scopes
 Scopes are permissions my application requests during authorization to access patient information. The authorization server determines which requested scopes are granted, so my application may not receive all the permissions it requests.
 
-I added five scopes to support medication dispensing history, prescriber identification, and pharmacy and fill location lookups.
+My application requests 14 scopes. I added six scopes to look up medication names and codes, review dispensing history, identify prescribers, and display requested pharmacies and fill locations when available.
 
 | Scope | Purpose | 
 | --- | --- |
@@ -88,6 +89,7 @@ I added five scopes to support medication dispensing history, prescriber identif
 | `patient/AllergyIntolerance.read` | Requests access to documented allergies, intolerances, and reactions for medication review. |
 | `patient/Condition.read` | Requests access to documented medical conditions to provide additional context when reviewing medications. |
 | `patient/MedicationRequest.read` | Requests access to current and past prescriptions to display the patient's medication history. |
+| `patient/Medication.read` | Requests read access to separate medication records referenced by the patient's prescriptions. |
 | `patient/Observation.read` | Requests access to clinical measurements and laboratory results to display height, weight, blood pressure, HDL, and LDL cholesterol. |
 | `patient/MedicationDispense.read` | Requests access to dispensing records to identify where prescriptions were filled when available. |
 | `user/Practitioner.read` | Requests access to practitioner information to display prescriber names instead of identification numbers. |
@@ -113,10 +115,12 @@ I organized my dashboard so patients can review their current and past prescript
 Patients can also review their allergies, medical problems, and recent results in separate sections. My application displays measurements along with their units and the date recorded when available.
 
 ### Missing or Unavailable Information
-If a measurement is missing, my application displays “Not recorded.” When fill location information is unavailable, the application hides the fill location filter. If the search returns no allergy records, the dashboard displays “No allergy or intolerance records were returned for this patient.” This does not mean the patient has no known allergies. If the application cannot load the allergy records, it asks the patient to try again later.
+If a measurement is missing, my application displays “Not recorded.” When fill location information is unavailable, the application hides the fill location filter. If the search returns no allergy records, the dashboard displays “No allergy or intolerance records were returned for this patient.” This does not mean the patient has no known allergies. If the application cannot load the allergy records, it asks the patient to try again later. If my application cannot retrieve a medication name, it still displays the prescription with "Medication name unavailable." Several prescriptions with this label may refer to different medications. 
 
 ### Data Limitations 
-An active prescription does not confirm that the patient is still taking the medication or taking it as prescribed. The number of refills originally authorized by the prescriber does not indicate how many refills remain. A requested pharmacy does not confirm where a prescription was actually filled. Drug classes are initially estimated from medication names and may be inaccurate. The information displayed on the dashboard is also limited by the completeness and accuracy of the patient's electronic health record.
+An active prescription does not confirm that the patient is still taking the medication or taking it as prescribed. The number of refills originally authorized by the prescriber does not indicate how many refills remain. A requested pharmacy does not confirm where a prescription was actually filled. Drug classes are initially estimated from medication names and may be inaccurate. The information displayed on the dashboard is also limited by the completeness and accuracy of the patient's electronic health record. 
+
+Patients can turn on Automatic Drug Classification to check unclassified prescriptions with RxClass. If a drug code is missing, my application looks for an exact name match in a public RxNorm list on the patient’s device. Prescriptions without a reliable match remain unclassified.
 
 ## Requirement 5: Responsible Development 
 
@@ -125,6 +129,8 @@ I used synthetic patient records from the SMART Health IT R4 sandbox to develop 
 
 ### Protecting Sensitive Information
 Patients sign in through the SMART Health IT R4 sandbox, so my application does not collect their passwords. The SMART client library obtains an access token during authorization. Access tokens are not hardcoded into my application or stored in my GitHub repository. My application runs in the browser and does not use a client secret. Only synthetic patient information will be displayed during my recorded demonstration, and authentication credentials will remain private.
+
+Automatic Drug Classification is off by default. When patients choose a drug class lookup, my application sends numeric drug codes to the National Library of Medicine. These codes can reveal which medications were prescribed. The lookup does not send the patient’s name, patient ID, prescription text, or SMART access token.
 
 ### Application Limitations
 My application can read information from the patient's FHIR record but cannot update it. Patients can indicate if they are taking a medication as prescribed, taking it differently, not taking it, or are unsure. These answers are cleared when the patient refreshes the page or signs out. They are not saved to the patient's medical record or included in the shared summary.
