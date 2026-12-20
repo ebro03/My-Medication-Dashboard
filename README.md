@@ -46,7 +46,7 @@ My application retrieves synthetic patient data from the SMART Health IT R4 sand
 | --- | --- | --- | 
 | Patient | Patient name, gender, and date of birth | Displays patient demographics and calculates age using the date of birth |
 | MedicationRequest | Medication name, prescription status, date prescribed, prescriber, dosage instructions, and refill information | Displays current and past prescriptions and allows patients to search, filter, sort, and review their medications in card or timeline view | 
-| Medication | Medication name and RxNorm code, when available | 
+| Medication | Medication name and RxNorm code, when available | Helps identify and classify a medication when the prescription links to a separate medication record |
 | MedicationDispense | Dispensing status, original prescription reference, and fill location | Matches completed dispensing records to the corresponding prescription and allows patients to filter by fill location when available | 
 | Observation | Height, weight, blood pressure, HDL, and LDL cholesterol | Displays the most recent results along with the units of measurement and date recorded when available | 
 | AllergyIntolerance | Documented allergies, intolerances, clinical status, reactions, and severity | Displays the patient's allergies and intolerances along with their recorded reactions and severity when available | 
