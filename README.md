@@ -70,7 +70,7 @@ My application uses the SMART on FHIR JavaScript client library (`fhirclient` ve
 My application uses a patient standalone launch. The patient opens the app through GitHub Pages and clicks Sign in. The SMART Health IT R4 sandbox server is preconfigured in `launch.html`, and the patient context is provided through SMART authorization after the user selects a synthetic patient.
 
 ### FHIR Server Base URL (iss)
-My application uses the SMART Health IT R4 sandbox. The `iss` parameter in `launch.html` tells my application which FHIR server to connect to. The SMART client library uses this URL to automatically discover the server's authorization settings.
+My application uses the SMART Health IT R4 sandbox. The `iss` parameter in `launch.html` tells my application which FHIR server to connect to. The FHIR server base URL is generated in launch.html using the SMART Health IT sandbox address and the patient standalone launch settings. The SMART client library uses this URL to automatically discover the server's authorization settings.
 
 ### Client ID 
 The client ID `my_web_app` identifies my application to the authorization server. My application does not use a client secret because it runs in the browser and cannot securely store confidential credentials. A client secret is used to authenticate an application. An access token allows my application to retrieve authorized patient information.
@@ -133,22 +133,24 @@ Patients sign in through the SMART Health IT R4 sandbox, so my application does 
 Automatic Drug Classification is off by default. When patients choose a drug class lookup, my application sends numeric drug codes to the National Library of Medicine. These codes can reveal which medications were prescribed. The lookup does not send the patient’s name, patient ID, prescription text, or SMART access token.
 
 ### Application Limitations
-My application can read information from the patient's FHIR record but cannot update it. Patients can indicate if they are taking a medication as prescribed, taking it differently, not taking it, or are unsure. These answers are cleared when the patient refreshes the page or signs out. They are not saved to the patient's medical record or included in the shared summary.
+My application can read information from the patient's FHIR record but cannot update it. Patients can indicate if they are taking a medication as prescribed, taking it differently, not taking it, or are unsure. Refreshing the page or signing out clears the answers from the dashboard. The answers do not change the patient's medical record. Patients can choose to include them in a shared summary. 
 
 My application is currently configured to connect to the SMART Health IT R4 sandbox and has not been tested with a production electronic health record system.
 
 ## Requirement 6: "Kill the Clipboard" Feature
 
 ### Share My Health Record
-I expanded the original application's sharing functionality by allowing patients to select which categories of health information they would like to share with a healthcare provider or pharmacist. Patients can include their name, gender, date of birth, allergies and intolerances, recorded medical problems, prescription history, and recent results. They can select active, past, and other prescriptions separately. Each selection includes all records in that group, even if the patient used filters on the dashboard.
+I kept the original application's SMART Health Link and QR code functionality and expanded it by allowing patients to select which categories of health information they would like to share with a healthcare provider or pharmacist. Patients can include their name, gender, date of birth, allergies and intolerances, recorded medical problems, prescription history, and recent results. They can select active, past, and other prescriptions separately. Each selection includes all records in that group, even if the patient used filters on the dashboard.
+
+I also added an option called "Include My Medication Review Answers." This option is off by default. Patients can choose to include their medication review answers for the prescription groups they have selected. These answers are labeled as patient-reported information to distinguish them from the original prescription records.
 
 ### How It Works
-After selecting the desired categories of health information, the patient selects Preview My Summary to review the information before sharing it. No information is uploaded during the preview process. When the patient selects Create SMART Health Link, my application encrypts the summary in the browser and uploads the encrypted file to the vaxx.link demo service. The application then generates a SMART Health Link and a QR code. The recipient can open the link or scan the QR code to view the selected information without signing in to the patient's account.
+After selecting the desired categories of health information, the patient selects Preview My Summary to review the information before sharing it. Patients can also see their medication review answers in the preview if they have chosen to include them. No information is uploaded during the preview process. When the patient selects Create SMART Health Link, my application encrypts the summary in the browser and uploads the encrypted file to the vaxx.link demo service. The application then generates a SMART Health Link and a QR code. The recipient can open the link or scan the QR code to view the selected information without signing in to the patient's account.
 
 ### Reducing Repeated Information Collection
-When patients visit a new healthcare provider, pharmacy, or hospital, they are often asked to provide their medication history and allergies. Patients can share their documented health information through a SMART Health Link or QR code, reducing the need to repeatedly recall or manually enter medication names, strengths, and allergies. Healthcare professionals can then review the information with the patient, verify what medications they are currently taking, and identify any discrepancies during medication reconciliation.
+When patients visit a new healthcare provider, pharmacy, or hospital, they are often asked to provide their medication history and allergies. Patients can share their documented health information through a SMART Health Link or QR code, reducing the need to repeatedly recall or manually enter medication names, strengths, and allergies. By including their medication review answers, patients can also communicate how they are actually taking their medications. Healthcare professionals can then review the information with the patient, verify what medications they are currently taking, and identify any discrepancies during medication reconciliation.
 
 ### Limitations and Future Improvements
-Anyone with the link or QR code can view the shared summary. Signing out or changing the selection does not revoke a previously created link. Additionally, the patient's responses regarding how they are currently taking their medications are not included in the shared summary.
+Anyone with the link or QR code can view the shared summary. Signing out or changing the selection does not revoke a previously created link. The shared summary reflects the information available at the time the link was created. If a patient changes their medication review answers, they must create a new link to share the updated information.
 
-Future improvements could include allowing patients to deactivate previously generated links, set expiration dates, and choose whether to include their medication review responses in the shared summary. These responses would be clearly identified as patient-reported information to distinguish them from the original prescription records.
+Future improvements could include allowing patients to deactivate previously generated links and set expiration dates to give them more control over access to their shared health information.
