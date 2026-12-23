@@ -74,6 +74,9 @@
     .timeline h3::before { content:""; position:absolute; left:-1.72rem; top:.68rem; width:.8rem; height:.8rem; border-radius:50%; background:#725641 }
     fieldset { min-width:0; border:1px solid #baa997; border-radius:.65rem; margin:1rem 0; padding:1rem }
     #choices label { display:block; padding:.35rem 0; font-weight:normal }
+    #review-option { margin-top:.6rem; background:#e8eee4; padding:.65rem 1rem; border-radius:.65rem }
+    #review-option label { font-weight:bold; color:#294634 }
+    #review-option small { display:block; padding-bottom:.3rem }
     #choices input { width:1.1rem; min-height:0; height:1.1rem; display:inline-block; accent-color:#405d47; vertical-align:middle; margin:0 .45rem 0 0 }
     #review pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:18rem; overflow:auto; font-size:.9rem; padding:1rem }
     #preview,#copy { background:#725641; margin-right:.6rem }
@@ -235,7 +238,7 @@
             <div><dt>Taking Differently</dt><dd id="answer-2">0</dd></div>
             <div><dt>Unsure</dt><dd id="answer-3">0</dd></div>
           </dl>
-          <small>Open a prescription below to record your answer. Answers clear on refresh or sign-out and stay out of your medical record and shared summary.</small>
+          <small>Open a prescription below to record your answer. Answers clear on refresh or sign-out and don’t change your medical record. You can choose to share them under Share My Health Record.</small>
         </section>
       </div>
       <section id="history" aria-labelledby="med-title">
@@ -303,7 +306,7 @@
       </section>
       <section aria-labelledby="share-title">
         <h2 id="share-title">Share My Health Record</h2>
-        <p>Each selection includes all records in that group, even those hidden by filters or collapsed sections. Your review answers stay private.</p>
+        <p>Each selection includes all records in that group, even those hidden by filters or collapsed sections. Review answers are optional.</p>
         <fieldset id="choices" disabled>
           <legend>Include in My Summary</legend>
           <label><input type="checkbox" id="include-demographics" autocomplete="off">Name, gender and birth date</label>
@@ -313,6 +316,10 @@
           <label><input type="checkbox" id="include-past" autocomplete="off">Past prescriptions (completed, stopped or cancelled)<span id="count-past"></span></label>
           <label><input type="checkbox" id="include-other" autocomplete="off">Other prescriptions (paused, draft or unknown)<span id="count-other"></span></label>
           <label><input type="checkbox" id="include-results" autocomplete="off">Recent results, including height and weight when available<span id="count-results"></span></label>
+          <div id="review-option">
+            <label><input type="checkbox" id="include-answers" disabled autocomplete="off" aria-describedby="answer-help">Include My Medication Review Answers</label>
+            <small id="answer-help" aria-live="polite">Review a prescription and select its group above to share your answer.</small>
+          </div>
         </fieldset>
         <button type="button" id="preview" disabled>Preview My Summary</button>
         <div id="review" hidden>
@@ -689,13 +696,16 @@
       for (let i=0; i<answers.length; i++) field("answer-" + i).textContent = totals[i];
     }
 
-    // Keep answers in memory on the local card model, separate from the prescription and shared file.
+    // Keep answers separate from the original order. Only an opted-in preview copies them.
     function saveAnswer(event) {
       const select = event.currentTarget;
       select.row.answer = select.value;
       select.marker.textContent = select.value ? "Your answer: " + select.value : "";
       select.marker.hidden = !select.value;
       updateReview();
+      const affectsPreview = field("include-answers").checked && field("include-" + groupOf(select.row.order)).checked;
+      updateAnswerOption();
+      if (affectsPreview) resetPreview();
     }
 
     // Show recorded quantities with their original units. Never supply a missing tablet count or dose.
@@ -1230,9 +1240,23 @@
       return ["completed","stopped","cancelled"].includes(order.status) ? "past" : "other";
     }
 
+    function updateAnswerOption() {
+      const option = field("include-answers");
+      const selected = prescriptions.filter(row => field("include-" + groupOf(row.order)).checked);
+      const count = selected.filter(row => answers.includes(row.answer)).length;
+      option.disabled = count === 0;
+      if (!count) option.checked = false;
+      field("answer-help").textContent = count
+        ? `${count} ${count === 1 ? "answer" : "answers"} from your selected prescriptions. Shared answers are labeled “Patient-reported use” and kept separate from prescription status.`
+        : selected.length ? "Review a prescription in a selected group to enable this option."
+                          : "Review a prescription and select its group above to share your answer.";
+    }
+
     // Discard an outdated preview when the patient changes their selection. Existing links remain valid.
     function resetPreview() {
       reviewed = null;
+      field("preview-items").replaceChildren();
+      field("file-preview").textContent = "";
       field("review").hidden = true;
       field("shared").hidden = true;
       field("share-link").value = "";
@@ -1255,8 +1279,14 @@
           input.checked = false;
           field("count-" + key).textContent = counts[key] == null ? " (unavailable)" : " (" + counts[key] + ")";
         }
-        input.addEventListener("change", resetPreview);
+        input.addEventListener("change", () => {
+          updateAnswerOption();
+          resetPreview();
+        });
       }
+      field("include-answers").checked = false;
+      field("include-answers").addEventListener("change", resetPreview);
+      updateAnswerOption();
       field("choices").disabled = false;
       field("preview").disabled = false;
       resetPreview();
@@ -1291,8 +1321,9 @@
           addText(line, "small", allergy ? "Allergy or intolerance" : "Medical problem");
           clinicalRow(line, r, allergy, "span");
         } else if (r.resourceType === "MedicationRequest") {
-          addText(panel,"p",[drugName(r),statuses[r.status] || r.status,r.authoredOn,
+          const line = addText(panel,"p",[drugName(r),statuses[r.status] || r.status,r.authoredOn,
             r.requester?.display,r.dosageInstruction?.[0]?.text].filter(Boolean).join(" · "));
+          if (r.note) addText(line, "strong", "\n" + r.note[0].text).className = "answer-label";
         } else if (r.resourceType === "Observation") {
           let label = "Result";
           for (let i=0; i<codes.length; i++) if (matches(r,codes[i])) label = labels[i];
@@ -1346,6 +1377,21 @@
       return entries;
     }
 
+    // Provide a readable section for viewers that display section text instead of individual notes.
+    function answerSection(meds) {
+      const rows = [];
+      for (const {resource: med} of meds) {
+        if (!med.note) continue;
+        const label = [drugName(med), med.authoredOn, statuses[med.status] || med.status, med.note[0].text]
+          .filter(Boolean).join(" · ");
+        const safe = label.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        rows.push("<li>" + safe + "</li>");
+      }
+      if (!rows.length) return null;
+      return { title: "Medication Review (Patient-Reported)", text: { status: "generated",
+        div: '<div xmlns="http://www.w3.org/1999/xhtml"><ul>' + rows.join("") + '</ul></div>' } };
+    }
+
     // Build the local document from the selected groups only, with a fresh subject for each preview.
     // Leave out the original patient ID, address, contact information and unrelated clinical notes.
     function summaryBundle() {
@@ -1355,11 +1401,14 @@
       const allergies = selectedClinical("allergy", subject);
       const problems = selectedClinical("problem", subject);
       const meds = [], results = [];
-      for (const { order, name, doctor } of prescriptions) {
+      const shareAnswers = field("include-answers").checked && !field("include-answers").disabled;
+      for (const { order, name, doctor, answer } of prescriptions) {
         if (!field("include-" + groupOf(order)).checked) continue;
         const instructions = directions(order);
+        const note = shareAnswers && answers.includes(answer)
+          ? [{ authorReference: subject, text: "Patient-reported use: " + answer }] : undefined;
         meds.push(bundleEntry({ resourceType: "MedicationRequest", status: order.status,
-          intent: order.intent || "order", subject, authoredOn: order.authoredOn,
+          intent: order.intent || "order", subject, authoredOn: order.authoredOn, note,
           medicationCodeableConcept: { text: name },
           requester: doctor !== missing && doctor !== "Name unavailable" ? { display: doctor } : undefined,
           dosageInstruction: instructions === missing ? undefined : [{ text: instructions }] }));
@@ -1386,6 +1435,7 @@
         section: [allergies.length && summarySection("Allergies and intolerances", "48765-2", allergies),
           problems.length && summarySection("Medical problems", "11450-4", problems),
           meds.length && summarySection("Prescription history", "10160-0", meds),
+          shareAnswers && answerSection(meds),
           results.length && summarySection("Recent results", "30954-2", results)].filter(Boolean) });
       return { resourceType: "Bundle", type: "document", timestamp,
         identifier: { system: "urn:ietf:rfc:3986", value: "urn:uuid:" + crypto.randomUUID() },
@@ -1418,6 +1468,8 @@
       const button = field("share");
       if (button.disabled || !reviewed) return;
       field("choices").disabled = true;
+      // Keep the answers fixed while uploading the document the patient just previewed.
+      field("med-list").inert = field("include-answers").checked;
       field("preview").disabled = true;
       button.disabled = true;
       const status = field("share-status");
@@ -1453,6 +1505,7 @@
         status.textContent = "We couldn’t create a link. Check your connection or try the demo service again later.";
         button.disabled = false;
       } finally {
+        field("med-list").inert = false;
         field("choices").disabled = false;
         field("preview").disabled = false;
         clearTimeout(timeout);
